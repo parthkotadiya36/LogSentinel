@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}LogSentinel — Security Monitoring & Threat Detection{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="light-theme">
+  <div class="app-layout">
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <div class="brand-logo">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            <path d="m9 12 2 2 4-4"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-name">LogSentinel</div>
+          <div class="brand-tag">Security Monitoring</div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-section-title">NAVIGATION</div>
+        <a href="#dashboard" class="nav-item active" data-view="dashboard" id="nav-dashboard">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="9" rx="1"/>
+            <rect x="14" y="3" width="7" height="5" rx="1"/>
+            <rect x="14" y="12" width="7" height="9" rx="1"/>
+            <rect x="3" y="16" width="7" height="5" rx="1"/>
+          </svg>
+          <span>Dashboard</span>
+        </a>
+        <a href="#alerts" class="nav-item" data-view="alerts" id="nav-alerts">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/>
+            <line x1="12" y1="9" x2="12" y2="13"/>
+            <line x1="12" y1="17" x2="12.01" y2="17"/>
+          </svg>
+          <span>Alerts Log</span>
+        </a>
+        <a href="#events" class="nav-item" data-view="events" id="nav-events">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/>
+            <polyline points="14 2 14 8 20 8"/>
+            <line x1="16" y1="13" x2="8" y2="13"/>
+            <line x1="16" y1="17" x2="8" y2="17"/>
+            <line x1="10" y1="9" x2="8" y2="9"/>
+          </svg>
+          <span>Raw Events</span>
+        </a>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-about-card">
+          <div class="about-card-title">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+            About LogSentinel
+          </div>
+          <p class="about-card-text">Security monitoring for Linux authentication logs with rule-based threat correlation.</p>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="main-workspace">
+      <!-- Top Header -->
+      <header class="top-header">
+        <div class="header-left">
+          <div class="page-breadcrumb">
+            <span class="breadcrumb-item">Console</span>
+            <span class="breadcrumb-separator">/</span>
+            <span id="breadcrumb-current-text" class="breadcrumb-current">Dashboard</span>
+          </div>
+        </div>
+
+        <div class="header-right">
+          <div class="source-badge" title="Active Security Telemetry Log Source">
+            <span id="status-dot" class="status-dot"></span>
+            <span class="source-label-text">SOURCE:</span>
+            <span id="source-type-tag" class="source-type-pill sample">SAMPLE_LOG</span>
+            <span id="source-path" class="source-path-text">Detecting log source...</span>
+          </div>
+
+          <button id="btn-refresh-data" class="btn-icon" title="Refresh Dashboard Telemetry" onclick="refreshCurrentPage()">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/>
+            </svg>
+          </button>
+
+          <button id="btn-reset-db" class="btn btn-danger-soft" title="Clear SQLite Database">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+            </svg>
+            <span>Reset DB</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Main Content -->
+      <main class="app-content">
+        {% block content %}{% endblock %}
+      </main>
+    </div>
+  </div>
+
+  <!-- Alert Detail Modal Inspector -->
+  <div id="modal-alert-detail" class="modal-backdrop" style="display: none;">
+    <div class="modal-content card">
+      <div class="modal-header">
+        <div class="modal-title-group">
+          <span id="modal-severity-badge" class="badge badge-critical">CRITICAL</span>
+          <div class="modal-heading-text">
+            <h2 id="modal-rule-name">Rule Name</h2>
+            <div id="modal-rule-id" class="modal-rule-subtitle">RULE_01</div>
+          </div>
+        </div>
+        <button id="modal-close-btn" class="modal-close">&times;</button>
+      </div>
+      
+      <div class="modal-body">
+        <div class="modal-grid">
+          <div class="modal-field">
+            <label class="modal-label">Timestamp</label>
+            <div id="modal-timestamp" class="modal-value">N/A</div>
+          </div>
+          <div class="modal-field">
+            <label class="modal-label">Source IP</label>
+            <div id="modal-source-ip" class="modal-value"><code>N/A</code></div>
+          </div>
+          <div class="modal-field">
+            <label class="modal-label">Targeted User(s)</label>
+            <div id="modal-target-user" class="modal-value"><code>N/A</code></div>
+          </div>
+          <div class="modal-field">
+            <label class="modal-label">Correlated Events</label>
+            <div id="modal-event-count" class="modal-value">0</div>
+          </div>
+        </div>
+
+        <div class="modal-section">
+          <label class="modal-label">Threat Description</label>
+          <p id="modal-description" class="modal-desc-box">No description provided.</p>
+        </div>
+
+        <div class="modal-section">
+          <label class="modal-label">Security Remediation Recommendation</label>
+          <div id="modal-recommendation" class="modal-rec-box">No recommendation provided.</div>
+        </div>
+
+        <div class="modal-section">
+          <label class="modal-label">Forensic Evidence Payload (JSON)</label>
+          <pre id="modal-evidence-json" class="modal-json-box"><code>{}</code></pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+Aug 23 08:00:01 server-01 systemd-logind[1020]: New session 1 of user parth.
+Aug 23 08:05:12 server-01 sshd[1421]: Accepted password for parth from 192.168.1.50 port 52312 ssh2
+Aug 23 08:05:12 server-01 sshd[1421]: pam_unix(sshd:session): session opened for user parth by (uid=0)
+Aug 23 08:10:00 server-01 sudo[1530]: parth : TTY=pts/0 ; PWD=/home/parth ; USER=root ; COMMAND=/usr/bin/apt update
+Aug 23 08:10:00 server-01 sudo[1530]: pam_unix(sudo:session): session opened for user root by parth(uid=1000)
+Aug 23 08:10:05 server-01 sudo[1530]: pam_unix(sudo:session): session closed for user root
+Aug 23 08:30:45 server-01 sshd[1890]: Accepted publickey for devops from 192.168.1.51 port 41200 ssh2
+Aug 23 09:00:00 server-01 CRON[2100]: pam_unix(cron:session): session opened for user root by (uid=0)
+Aug 23 09:00:01 server-01 CRON[2100]: pam_unix(cron:session): session closed for user root

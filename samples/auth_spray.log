@@ -1,0 +1,9 @@
+Aug 23 11:10:01 server-01 sshd[3990]: Failed password for userA from 10.0.4.10 port 38050 ssh2
+Aug 23 11:10:10 server-01 sshd[3992]: Failed password for userB from 10.0.4.10 port 38052 ssh2
+Aug 23 11:15:01 server-01 sshd[4010]: Failed password for alice from 10.0.4.50 port 38100 ssh2
+Aug 23 11:15:10 server-01 sshd[4012]: Failed password for bob from 10.0.4.50 port 38102 ssh2
+Aug 23 11:15:20 server-01 sshd[4015]: Failed password for charlie from 10.0.4.50 port 38104 ssh2
+Aug 23 11:15:30 server-01 sshd[4018]: Failed password for david from 10.0.4.50 port 38106 ssh2
+Aug 23 11:15:40 server-01 sshd[4020]: Failed password for invalid user admin from 10.0.4.50 port 38108 ssh2
+Aug 23 11:15:50 server-01 sshd[4022]: Failed password for invalid user sysadmin from 10.0.4.50 port 38110 ssh2
+Aug 23 11:16:00 server-01 sshd[4025]: Failed password for service from 10.0.4.50 port 38112 ssh2

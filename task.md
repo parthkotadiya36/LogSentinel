@@ -1,0 +1,71 @@
+# LogSentinel — Development Phase Roadmap & Task Checklist
+
+- [x] **Phase 1 — Architecture and Baseline Audit**
+  - [x] Inspect existing workspace repository & directory tree
+  - [x] Audit database schema, detection rules, collector, parser, and web dashboard
+  - [x] Audit test suite execution with `pytest`
+  - [x] Identify architectural gaps, security issues, and inaccurate documentation claims
+  - [x] Create `.gitignore` and establish baseline audit report
+- [x] **Phase 2 — Sample Log Datasets**
+  - [x] Audit all 5 existing synthetic sample log files (`samples/*.log`)
+  - [x] Refine datasets for exact threshold testing ($T-1$, $T$, $T_{critical}$) using private lab IP ranges
+  - [x] Document dataset purposes and expected behaviors in `samples/README.md`
+  - [x] Implement dataset validation test suite `tests/test_samples.py`
+  - [x] Verify parser compatibility and pass 22 automated unit tests
+- [x] **Phase 3 — Log Collector**
+  - [x] Refine system log auto-detection (`/var/log/auth.log`, `/var/log/secure`) and fallback priority
+  - [x] Implement path sanitization (`_sanitize_path()`) to prevent directory traversal and null-byte injection
+  - [x] Add explicit `source_type` classification (`SYSTEM_LOG`, `SAMPLE_LOG`, `CUSTOM_FILE`)
+  - [x] Implement memory-efficient `stream_lines()` generator for log streaming
+  - [x] Expand unit test coverage in `tests/test_collector.py` (25 total tests passing)
+- [x] **Phase 4 — Log Parser & Event Normalization**
+  - [x] Standardize `ParsedEvent` data class with explicit `source_type` propagation
+  - [x] Add `parse_lines()` convenience method to `LogParser`
+  - [x] Verify normalization for all 5 required event types (`AUTH_SUCCESS`, `AUTH_FAILURE`, `INVALID_USER`, `SUDO_FAILURE`, `SUDO_EXEC`)
+  - [x] Ensure handling for missing ports/IPs, single/double-digit syslog dates, ISO-8601, and unknown services
+  - [x] Expand parser unit test suite `tests/test_parser.py` (20 specific parser unit tests, 39 total project tests passing)
+  - [x] Confirm detection engine and CLI execution compatibility
+- [x] **Phase 5 — Database & Security Evidence Storage**
+  - [x] Update `events` table schema to persist `source_type` (`SYSTEM_LOG`, `SAMPLE_LOG`, `CUSTOM_FILE`) and canonical `raw_line`
+  - [x] Update `alerts` table schema to include `recommendation` and deterministic `fingerprint` deduplication column
+  - [x] Implement SHA-256 fingerprinting for deterministic alert deduplication across repeated scans
+  - [x] Implement automated non-destructive schema migration (`_apply_migrations()`) for existing database instances
+  - [x] Implement default security remediation mapping (`DEFAULT_RECOMMENDATIONS`) for generated alerts
+  - [x] Ensure 100% parameterized SQL query security across all insert/search operations
+  - [x] Expand database unit test suite `tests/test_db.py` (20 specific database unit tests, 55 total project tests passing)
+  - [x] Verify backward compatibility with detection engine, CLI, and dashboard queries
+- [x] **Phase 6 — Threat Detection Engine & Security Rules (Finalized - Phase 6A)**
+  - [x] Enforce strict `RULE_02` correlation requiring SAME source IP AND SAME username for success-after-failures
+  - [x] Enforce strict `RULE_05` threshold requiring failure count strictly > 20 within 5 minutes
+  - [x] Verify inclusive sliding time-window boundary logic ($\Delta t \le \text{window}$) and chronological sorting (`sorted(events, key=lambda e: e.timestamp)`)
+  - [x] Structure rich evidence objects and actionable security recommendations per generated alert
+  - [x] Verify alert fingerprint deduplication between detection engine and SQLite database layer
+  - [x] Expand detection engine test suite in `tests/test_engine.py` (25 detection unit tests, 76 total project tests passing)
+  - [x] Validate all 5 laboratory sample datasets against detection engine pipeline
+- [x] **Phase 7 — Command-Line Interface & Security Reporting**
+  - [x] Refine CLI command flags (`--scan`, `--log-file`, `--sample-attack`, `--stats`, `--reset`, `--force`, `--export-json`, `--export-csv`)
+  - [x] Add structured JSON report export capability (`export_to_json()`)
+  - [x] Add CSV alert table export capability (`export_to_csv()`)
+  - [x] Add interactive prompt and non-interactive `--force` flag for safe database reset
+  - [x] Implement ANSI severity highlighting for interactive terminal output
+  - [x] Add comprehensive CLI unit & integration test suite in `tests/test_cli.py` (15 CLI unit tests, 91 total project tests passing)
+  - [x] Update `README.md` with complete CLI usage examples and lab log notice
+- [x] **Phase 8 — Dashboard**
+  - [x] Audit Flask route handlers and API endpoints (`/api/stats`, `/api/alerts`, `/api/events`, `/api/scan`, `/api/reset`)
+  - [x] Enhance SOC web dashboard UI with stat cards, severity breakdown bar, top attacking IPs table, and top targeted users table
+  - [x] Implement interactive Alert Detail Inspector Modal displaying forensic evidence JSON and remediation recommendations
+  - [x] Implement multi-parameter filtering for Alerts (Severity, Rule ID, Source IP) and Events (Event Type, Source Type, Search input, Source IP)
+  - [x] Implement XSS-safe dynamic rendering (`escapeHtml()` and `textContent`) for untrusted log content
+  - [x] Implement auto-refreshing background updates for dashboard metrics
+  - [x] Create comprehensive dashboard unit and integration test suite in `tests/test_dashboard.py` (16 specific dashboard unit tests, 107 total project tests passing)
+- [x] **Phase 9 — End-to-End Integration, Security Hardening, Final Validation & Release Preparation**
+  - [x] Complete project audit & cleanup of obsolete files
+  - [x] End-to-end pipeline validation across all 5 synthetic lab scenarios (`normal`, `bruteforce`, `spray`, `sudo`, `mixed`)
+  - [x] Repeat-scan alert deduplication and SHA-256 fingerprint key-order invariance verification (`sort_keys=True`)
+  - [x] Security review of dashboard endpoints (`/api/scan`, `/api/reset`), localhost binding (`127.0.0.1`), and production debug setting (`FLASK_DEBUG = False`)
+  - [x] XSS escaping, SQL injection parameterized query audit, static dangerous function check (0 occurrences)
+  - [x] Data consistency verification across database, CLI, REST API, JSON export, and CSV export
+  - [x] Empty database and database auto-recovery validation
+  - [x] Full automated test suite execution (107 passing tests)
+  - [x] Final `README.md` review, `.gitignore` update (`!samples/*.log`), and explicit Security Disclaimer & Limitations
+  - [x] Complete technical walkthrough, demonstration procedure, and interview Q&A guide (`walkthrough.md`)

@@ -1,0 +1,5 @@
+Aug 23 12:00:00 server-01 sudo[4990]: parth : TTY=pts/0 ; PWD=/home/parth ; USER=root ; COMMAND=/usr/bin/apt update
+Aug 23 12:01:00 server-01 sudo[5000]: tempuser : 1 incorrect password attempt ; TTY=pts/2 ; PWD=/tmp ; USER=root ; COMMAND=/usr/bin/su -
+Aug 23 12:05:10 server-01 sudo[5001]: guest : 3 incorrect password attempts ; TTY=pts/1 ; PWD=/home/guest ; USER=root ; COMMAND=/bin/bash
+Aug 23 12:05:30 server-01 sudo[5003]: guest : user NOT in sudoers ; TTY=pts/1 ; PWD=/home/guest ; USER=root ; COMMAND=/usr/bin/cat /etc/shadow
+Aug 23 12:06:00 server-01 sudo[5005]: guest : pam_unix(sudo:auth): authentication failure ; TTY=pts/1 ; PWD=/home/guest ; USER=root

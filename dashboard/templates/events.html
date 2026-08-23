@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+
+{% block title %}LogSentinel — Normalized Security Events{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Normalized Security Events</h1>
+    <p class="page-subtitle">Searchable database of structured events parsed from Linux authentication log telemetry.</p>
+  </div>
+</div>
+
+<div class="card toolbar-card" style="margin-bottom: 24px;">
+  <div class="filter-controls-row">
+    <div class="filter-group">
+      <label class="filter-label">Search Telemetry:</label>
+      <input type="text" id="input-search-events" class="form-control" placeholder="Search IP, User, Raw Log..." style="width: 240px;">
+    </div>
+
+    <div class="filter-group">
+      <label class="filter-label">Event Type:</label>
+      <select id="filter-event-type" class="form-control" style="width: 170px;">
+        <option value="">All Event Types</option>
+        <option value="AUTH_FAILURE">AUTH_FAILURE</option>
+        <option value="AUTH_SUCCESS">AUTH_SUCCESS</option>
+        <option value="INVALID_USER">INVALID_USER</option>
+        <option value="SUDO_FAILURE">SUDO_FAILURE</option>
+        <option value="SUDO_EXEC">SUDO_EXEC</option>
+        <option value="UNKNOWN">UNKNOWN</option>
+      </select>
+    </div>
+
+    <div class="filter-group">
+      <label class="filter-label">Source Type:</label>
+      <select id="filter-source-type" class="form-control" style="width: 160px;">
+        <option value="">All Source Types</option>
+        <option value="SYSTEM_LOG">SYSTEM_LOG</option>
+        <option value="SAMPLE_LOG">SAMPLE_LOG</option>
+        <option value="CUSTOM_FILE">CUSTOM_FILE</option>
+      </select>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-container">
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Timestamp</th>
+          <th>Source Type</th>
+          <th>Service</th>
+          <th>Event Type</th>
+          <th>Username</th>
+          <th>Source IP</th>
+          <th>Raw Log Line</th>
+        </tr>
+      </thead>
+      <tbody id="tbody-events">
+        <tr>
+          <td colspan="8" style="text-align: center; color: var(--text-muted); padding: 30px;">
+            Loading security events...
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
