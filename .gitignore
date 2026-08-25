@@ -35,3 +35,9 @@ data/uploads/
 !samples/*.log
 !data/public/*.log
 
+
+# User-uploaded / local test logs
+uploads/
+my_pc_linux_logs*.log
+Linux_2k.log
+OpenSSH_2k.log
