@@ -15,33 +15,146 @@
     </div>
   </div>
 
-  <!-- Security Log Controls Toolbar -->
-  <div class="card toolbar-card" style="margin-bottom: 24px;">
-    <div class="toolbar-info">
-      <div class="toolbar-icon">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <polygon points="12 2 2 7 12 12 22 7 12 2"/>
-          <polyline points="2 17 12 22 22 17"/>
-          <polyline points="2 12 12 17 22 12"/>
-        </svg>
+  <!-- Security Log Input Selector Card -->
+  <div class="card toolbar-card source-selector-card" style="margin-bottom: 24px;">
+    <div class="source-selector-header">
+      <div class="toolbar-info">
+        <div class="toolbar-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="12 2 2 7 12 12 22 7 12 2"/>
+            <polyline points="2 17 12 22 22 17"/>
+            <polyline points="2 12 12 17 22 12"/>
+          </svg>
+        </div>
+        <div>
+          <h3 class="toolbar-title">Security Log Input & Threat Correlation Source</h3>
+          <p class="toolbar-desc">Select built-in attack samples, open-source LogHub public datasets, or securely upload your own log files.</p>
+        </div>
       </div>
-      <div>
-        <h3 class="toolbar-title">Security Log Controls & Attack Simulations</h3>
-        <p class="toolbar-desc">Ingest current Linux authentication logs or execute attack scenario simulations in isolated lab mode.</p>
+      
+      <!-- Source Mode Tabs -->
+      <div class="source-mode-tabs" role="tablist">
+        <button id="tab-mode-sample" class="tab-mode-btn active" data-mode="sample" type="button">
+          <span>Built-in Samples</span>
+        </button>
+        <button id="tab-mode-public" class="tab-mode-btn" data-mode="public" type="button">
+          <span>Public Dataset</span>
+        </button>
+        <button id="tab-mode-upload" class="tab-mode-btn" data-mode="upload" type="button">
+          <span>Upload Log File</span>
+        </button>
       </div>
     </div>
-    <div class="toolbar-actions">
-      <select id="sample-attack-select" class="form-control">
-        <option value="mixed">Mixed Attack Scenario (Default)</option>
-        <option value="bruteforce">SSH Brute-Force Scenario</option>
-        <option value="spray">Password Spraying Scenario</option>
-        <option value="sudo">Suspicious Sudo Scenario</option>
-        <option value="normal">Normal Baseline Traffic</option>
-      </select>
-      <button id="btn-run-scan" class="btn btn-primary">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-        <span>Run Threat Scan</span>
-      </button>
+
+    <div class="source-selector-body">
+      <!-- Mode 1: Built-in Sample Selector -->
+      <div id="panel-mode-sample" class="source-panel active">
+        <div class="source-input-row">
+          <div class="input-field-wrap">
+            <label class="input-label" for="sample-attack-select">Sample Attack Scenario:</label>
+            <select id="sample-attack-select" class="form-control">
+              <option value="mixed">auth_mixed_attack.log (Default Attack Mix)</option>
+              <option value="bruteforce">auth_bruteforce.log (SSH Brute-Force)</option>
+              <option value="spray">auth_spray.log (Password Spraying)</option>
+              <option value="sudo">auth_sudo_abuse.log (Suspicious Sudo Abuse)</option>
+              <option value="normal">auth_normal.log (Normal Baseline Traffic)</option>
+            </select>
+          </div>
+          <button id="btn-run-scan" class="btn btn-primary">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+            <span>Analyze Sample</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Mode 2: Public Dataset Selector -->
+      <div id="panel-mode-public" class="source-panel" style="display: none;">
+        <div class="source-input-row">
+          <div class="input-field-wrap">
+            <label class="input-label" for="public-dataset-select">OpenSSH / Linux Test Datasets:</label>
+            <select id="public-dataset-select" class="form-control">
+              <option value="Linux_2k.log">Linux_2k.log (LogHub Standard Linux System Log — 2,000 Lines)</option>
+              <option value="openssh_sample.log">openssh_sample.log (LogHub OpenSSH Benchmark Dataset)</option>
+            </select>
+          </div>
+          <button id="btn-run-public-scan" class="btn btn-primary">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+            <span>Analyze Public Dataset</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Mode 3: Secure Upload File Selector -->
+      <div id="panel-mode-upload" class="source-panel" style="display: none;">
+        <form id="upload-log-form" class="source-input-row" enctype="multipart/form-data">
+          <div class="input-field-wrap" style="flex: 1;">
+            <label class="input-label" for="input-log-file">Upload Log File (.log, .txt, .csv, .json — max 5MB):</label>
+            <input type="file" id="input-log-file" name="file" class="form-control file-input-control" accept=".log,.txt,.csv,.json">
+          </div>
+          <button type="submit" id="btn-upload-analyze" class="btn btn-primary">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="17 8 12 3 7 8"/>
+              <line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+            <span>Upload & Analyze</span>
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Analysis Summary Banner Card -->
+  <div id="analysis-summary-card" class="card analysis-summary-card" style="margin-bottom: 24px; display: none;">
+    <div class="summary-card-header">
+      <div class="summary-title-group">
+        <span class="summary-icon">📊</span>
+        <div>
+          <h3 class="summary-card-title">Analysis Summary</h3>
+          <p id="summary-source-name" class="summary-card-subtitle">Active Log Source: <code>None</code></p>
+        </div>
+      </div>
+      <div id="summary-parse-badge" class="badge badge-success">100% Parsed</div>
+    </div>
+
+    <div class="summary-metrics-grid">
+      <div class="metric-box">
+        <span class="metric-label">Total Lines Read</span>
+        <strong id="sum-total-lines" class="metric-value">0</strong>
+      </div>
+      <div class="metric-box">
+        <span class="metric-label">Successfully Parsed</span>
+        <strong id="sum-parsed-events" class="metric-value text-success">0</strong>
+      </div>
+      <div class="metric-box">
+        <span class="metric-label">Parsing Coverage</span>
+        <strong id="sum-coverage-pct" class="metric-value text-success">100.0%</strong>
+      </div>
+      <div class="metric-box">
+        <span class="metric-label">Unparsed Lines</span>
+        <strong id="sum-unparsed-lines" class="metric-value">0</strong>
+      </div>
+      <div class="metric-box">
+        <span class="metric-label">Threat Alerts</span>
+        <strong id="sum-alerts-count" class="metric-value text-warning">0</strong>
+      </div>
+      <div class="metric-box">
+        <span class="metric-label">Auth Failures</span>
+        <strong id="sum-auth-failures" class="metric-value text-danger">0</strong>
+      </div>
+      <div class="metric-box">
+        <span class="metric-label">Auth Successes</span>
+        <strong id="sum-auth-successes" class="metric-value text-success">0</strong>
+      </div>
+      <div class="metric-box">
+        <span class="metric-label">Invalid Users</span>
+        <strong id="sum-invalid-users" class="metric-value text-warning">0</strong>
+      </div>
+    </div>
+
+    <!-- Low Coverage Quality Warning Banner -->
+    <div id="analysis-quality-warning" class="alert alert-warning" style="margin-top: 16px; display: none; background: #fffbeeb3; border: 1px solid #fcd34d; border-radius: 8px; padding: 12px 16px;">
+      <strong style="color: #b45309;">⚠️ Quality Warning:</strong> Log parsing coverage is <span id="warn-cov-pct" style="font-weight: 700;">0%</span> (below minimum 98.0% quality gate). Some lines could not be normalized into structured security events.
     </div>
   </div>
 
@@ -298,7 +411,10 @@
           <option value="INVALID_USER">INVALID_USER</option>
           <option value="SUDO_FAILURE">SUDO_FAILURE</option>
           <option value="SUDO_EXEC">SUDO_EXEC</option>
-          <option value="UNKNOWN">UNKNOWN</option>
+          <option value="SESSION_OPEN">SESSION_OPEN</option>
+          <option value="SESSION_CLOSE">SESSION_CLOSE</option>
+          <option value="CRON_EXEC">CRON_EXEC</option>
+          <option value="SYSTEM_EVENT">SYSTEM_EVENT</option>
         </select>
       </div>
 
@@ -306,9 +422,10 @@
         <label class="filter-label">Source Type:</label>
         <select id="filter-source-type" class="form-control" style="width: 160px;">
           <option value="">All Source Types</option>
-          <option value="SYSTEM_LOG">SYSTEM_LOG</option>
+          <option value="PUBLIC_DATASET">PUBLIC_DATASET</option>
           <option value="SAMPLE_LOG">SAMPLE_LOG</option>
           <option value="CUSTOM_FILE">CUSTOM_FILE</option>
+          <option value="SYSTEM_LOG">SYSTEM_LOG</option>
         </select>
       </div>
     </div>

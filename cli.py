@@ -8,13 +8,19 @@ import sys
 import os
 import json
 import csv
+import uuid
 import argparse
 import logging
 from pathlib import Path
 from datetime import datetime
 from typing import Optional, Dict, Any, List
 
-from config import SAMPLE_LOG_DIR
+from config import (
+    BASE_DIR,
+    SAMPLE_LOG_DIR,
+    PUBLIC_DATASET_DIR,
+    MIN_SUPPORTED_COVERAGE_PCT,
+)
 from collector import LogCollector
 from parser import LogParser
 from db import DatabaseManager
@@ -23,12 +29,13 @@ from engine import DetectionEngine
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("LogSentinel.CLI")
 
-# ANSI Color Helper
+# ANSI Color Helpers
 COLOR_RED = "\033[91m"
 COLOR_MAGENTA = "\033[95m"
 COLOR_YELLOW = "\033[93m"
 COLOR_CYAN = "\033[96m"
 COLOR_GREEN = "\033[92m"
+COLOR_BOLD = "\033[1m"
 COLOR_RESET = "\033[0m"
 
 
@@ -55,6 +62,7 @@ def is_color_supported() -> bool:
 
 def run_scan(
     log_path: Optional[str] = None,
+    source_type: Optional[str] = None,
     db_mgr: Optional[DatabaseManager] = None,
     export_json_path: Optional[str] = None,
     export_csv_path: Optional[str] = None,
@@ -64,10 +72,11 @@ def run_scan(
     Optionally exports scan results to JSON or CSV files.
     """
     db = db_mgr or DatabaseManager()
-    
+    run_id = f"run_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:8]}"
+
     # 1. Collect log lines & metadata
     try:
-        collector = LogCollector(target_path=log_path)
+        collector = LogCollector(target_path=log_path, source_type=source_type)
         source_info = collector.get_source_info()
         lines = list(collector.stream_lines())
     except FileNotFoundError as fnf_err:
@@ -78,20 +87,52 @@ def run_scan(
         return {"success": False, "error": str(err), "alerts": []}
 
     use_color = is_color_supported()
+    source_name = Path(source_info["path"]).name
 
     print(f"\n==================================================")
     print(f" LogSentinel Security Log Scan")
     print(f"==================================================")
-    print(f" Source Type : {source_info['source_type']}")
-    print(f" Source Path : {source_info['path']}")
-    print(f" Fallback    : {source_info['is_fallback']}")
-    print(f" Lines Read  : {len(lines)}")
+    print(f" Run ID        : {run_id}")
+    print(f" Source Type   : {source_info['source_type']}")
+    print(f" Source Path   : {source_info['path']}")
+    print(f" Fallback      : {source_info['is_fallback']}")
+    print(f" Lines Read    : {len(lines)}")
     print(f"==================================================")
 
-    # 2. Parse log lines
+    # 2. Parse log lines with format-aware sub-parsers and stats tracking
     parser = LogParser()
-    parsed_events = parser.parse_lines(lines, source_type=source_info["source_type"])
-    print(f"[+] Successfully parsed {len(parsed_events)} security events.")
+    parsed_events, parse_stats = parser.parse_lines_with_stats(
+        lines,
+        source_type=source_info["source_type"],
+        source_name=source_name,
+        run_id=run_id,
+    )
+
+    cov_color = COLOR_GREEN if parse_stats["is_supported_format"] else COLOR_YELLOW
+    if not use_color:
+        cov_color = ""
+
+    print(f"\n--- PARSING ACCOUNTING SUMMARY ---")
+    print(f" Total Raw Lines      : {parse_stats['total_lines']}")
+    print(f" Non-empty Log Lines  : {parse_stats['total_nonempty_lines']}")
+    print(f" Successfully Parsed  : {parse_stats['parsed_count']}")
+    print(f" Unparsed Lines       : {parse_stats['unparsed_count']}")
+    print(f" Skipped Comment Lines: {parse_stats['skipped_count']}")
+    print(f" Parsing Coverage     : {cov_color}{parse_stats['coverage_pct']:.2f}%{COLOR_RESET if use_color else ''}")
+
+    print(f"\n--- EVENT TYPE BREAKDOWN ---")
+    for etype, count in parse_stats["event_types"].items():
+        if count > 0:
+            print(f"   - {etype:<20s}: {count}")
+
+    # Quality Warning Banner if parsing coverage < 98%
+    if not parse_stats["is_supported_format"]:
+        print(f"\n{COLOR_YELLOW}==================================================")
+        print(f" [!] QUALITY WARNING: Unsupported or partially supported log format detected.")
+        print(f"   - Detected Coverage: {parse_stats['coverage_pct']:.2f}% (Target: >= {MIN_SUPPORTED_COVERAGE_PCT}%)")
+        print(f"   - Unparsed Lines   : {parse_stats['unparsed_count']}")
+        print(f"   - Recommendation   : Ensure log file matches supported standard Linux syslog, OpenSSH, PAM, or sudo formats.")
+        print(f"=================================================={COLOR_RESET}")
 
     # 3. Store parsed events in SQLite database
     db.insert_events(parsed_events)
@@ -102,10 +143,17 @@ def run_scan(
 
     # 5. Record run metrics
     db.record_metrics(
-        lines_processed=len(lines),
-        events_parsed=len(parsed_events),
+        lines_processed=parse_stats["total_lines"],
+        events_parsed=parse_stats["parsed_count"],
         alerts_generated=len(alerts),
         log_source=source_info["path"],
+        unparsed_lines=parse_stats["unparsed_count"],
+        skipped_lines=parse_stats["skipped_count"],
+        coverage_pct=parse_stats["coverage_pct"],
+        is_supported_format=parse_stats["is_supported_format"],
+        source_type=source_info["source_type"],
+        source_name=source_name,
+        run_id=run_id,
     )
 
     # Calculate severity counts
@@ -140,16 +188,19 @@ def run_scan(
 
     # Handle Exports if requested
     if export_json_path:
-        export_to_json(export_json_path, source_info, parsed_events, alerts, db)
+        export_to_json(export_json_path, source_info, parsed_events, alerts, db, run_id=run_id)
 
     if export_csv_path:
         export_to_csv(export_csv_path, alerts)
 
     return {
         "success": True,
-        "lines": len(lines),
+        "run_id": run_id,
+        "lines": parse_stats["total_lines"],
         "events": len(parsed_events),
         "alerts": len(alerts),
+        "coverage_pct": parse_stats["coverage_pct"],
+        "is_supported_format": parse_stats["is_supported_format"],
         "source": source_info["path"],
         "source_type": source_info["source_type"],
         "severity_counts": sev_counts,
@@ -166,9 +217,13 @@ def show_stats(db_mgr: Optional[DatabaseManager] = None) -> Dict[str, Any]:
     print("\n==================================================")
     print(" LogSentinel Database Summary Statistics")
     print("==================================================")
+    if stats.get("active_run_id"):
+        print(f" Active Run ID        : {stats['active_run_id']}")
     print(f" Total Events Parsed  : {stats['total_events']}")
     print(f" Total Alerts Raised  : {stats['total_alerts']}")
-    
+    print(f" Last Run Coverage    : {stats.get('coverage_pct', 100.0):.2f}%")
+    print(f" Format Supported     : {stats.get('is_supported_format', True)}")
+
     print("\n Severity Breakdown:")
     for sev, count in stats["severity_counts"].items():
         colored_sev = colorize_severity(sev, use_color)
@@ -205,6 +260,7 @@ def export_to_json(
     parsed_events: List[Any],
     alerts: List[Dict[str, Any]],
     db: DatabaseManager,
+    run_id: Optional[str] = None,
 ) -> bool:
     """Exports scan results, source metadata, stats, and alerts to a JSON file."""
     try:
@@ -220,6 +276,7 @@ def export_to_json(
 
         report = {
             "generated_at": datetime.now().isoformat(),
+            "run_id": run_id,
             "source_info": {
                 "path": str(source_info.get("path")),
                 "source_type": source_info.get("source_type"),
@@ -229,7 +286,7 @@ def export_to_json(
                 "events_parsed": len(parsed_events),
                 "alerts_generated": len(alerts),
             },
-            "summary_stats": db.get_summary_stats(),
+            "summary_stats": db.get_summary_stats(run_id=run_id),
             "alerts": serializable_alerts,
         }
 
@@ -261,6 +318,8 @@ def export_to_csv(filepath: str, alerts: List[Dict[str, Any]]) -> bool:
             "description",
             "recommendation",
             "evidence_json",
+            "source_name",
+            "run_id",
         ]
 
         with open(out_path, "w", newline="", encoding="utf-8") as f:
@@ -288,6 +347,8 @@ def export_to_csv(filepath: str, alerts: List[Dict[str, Any]]) -> bool:
                     "description": a.get("description", ""),
                     "recommendation": a.get("recommendation", ""),
                     "evidence_json": ev_json or "",
+                    "source_name": a.get("source_name", ""),
+                    "run_id": a.get("run_id", ""),
                 }
                 writer.writerow(row)
 
@@ -317,13 +378,20 @@ def main():
         "-l",
         "--log-file",
         type=str,
-        help="Path to specific custom log file to analyze (e.g. /var/log/auth.log)",
+        help="Path to specific custom log file to analyze (e.g. /var/log/auth.log or Linux_2k.log)",
     )
     parser.add_argument(
         "--sample-attack",
         type=str,
         choices=["normal", "bruteforce", "spray", "sudo", "mixed"],
         help="Run threat scan on a synthetic laboratory log scenario (simulated lab logs only)",
+    )
+    parser.add_argument(
+        "--public-dataset",
+        type=str,
+        nargs="?",
+        const="openssh_sample.log",
+        help="Analyze open-source LogHub public benchmark dataset (defaults to openssh_sample.log, supports Linux_2k.log)",
     )
     parser.add_argument(
         "--stats",
@@ -372,6 +440,26 @@ def main():
         show_stats()
         sys.exit(0)
 
+    # Handle Public Dataset Scenarios
+    if args.public_dataset:
+        dataset_filename = args.public_dataset or "openssh_sample.log"
+
+        # Check root workspace first (e.g. Linux_2k.log) or PUBLIC_DATASET_DIR
+        target = PUBLIC_DATASET_DIR / dataset_filename
+        if not target.exists() and (BASE_DIR / dataset_filename).exists():
+            target = BASE_DIR / dataset_filename
+
+        print(f"\n[+] Analyzing LogHub public dataset: {dataset_filename}")
+        res = run_scan(
+            log_path=str(target),
+            source_type="PUBLIC_DATASET",
+            export_json_path=args.export_json,
+            export_csv_path=args.export_csv,
+        )
+        if not res.get("success"):
+            sys.exit(1)
+        sys.exit(0)
+
     # Handle Sample Attack Scenarios
     if args.sample_attack:
         sample_map = {
@@ -385,6 +473,7 @@ def main():
         print(f"\n[+] Running synthetic laboratory scenario: {args.sample_attack}")
         res = run_scan(
             log_path=str(target),
+            source_type="SAMPLE_LOG",
             export_json_path=args.export_json,
             export_csv_path=args.export_csv,
         )

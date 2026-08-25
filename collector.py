@@ -8,26 +8,32 @@ import os
 import logging
 from pathlib import Path
 from typing import Tuple, List, Generator, Optional
-from config import SYSTEM_LOG_PATHS, DEFAULT_SAMPLE_LOG, SAMPLE_LOG_DIR
+from config import (
+    SYSTEM_LOG_PATHS,
+    DEFAULT_SAMPLE_LOG,
+    SAMPLE_LOG_DIR,
+    PUBLIC_DATASET_DIR,
+    DEFAULT_PUBLIC_DATASET,
+    UPLOAD_DIR,
+    SOURCE_TYPE_SYSTEM,
+    SOURCE_TYPE_SAMPLE,
+    SOURCE_TYPE_PUBLIC,
+    SOURCE_TYPE_CUSTOM,
+)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("LogSentinel.Collector")
-
-# Source Type Constants
-SOURCE_TYPE_SYSTEM = "SYSTEM_LOG"
-SOURCE_TYPE_SAMPLE = "SAMPLE_LOG"
-SOURCE_TYPE_CUSTOM = "CUSTOM_FILE"
 
 
 class LogCollector:
     """
     LogCollector locates available log sources (real Linux auth logs, custom target files,
-    or sample fallback logs) and provides line-by-line streaming or bulk reading.
+    public datasets, or sample fallback logs) and provides line-by-line streaming or bulk reading.
     """
 
-    def __init__(self, target_path: Optional[str] = None):
+    def __init__(self, target_path: Optional[str] = None, source_type: Optional[str] = None):
         self.requested_path = Path(target_path) if target_path else None
-        self.active_path, self.is_fallback, self.source_type = self._resolve_log_source()
+        self.active_path, self.is_fallback, self.source_type = self._resolve_log_source(explicit_source_type=source_type)
 
     def _sanitize_path(self, path: Path) -> Optional[Path]:
         """
@@ -56,11 +62,11 @@ class LogCollector:
         except (PermissionError, OSError):
             return False
 
-    def _resolve_log_source(self) -> Tuple[Path, bool, str]:
+    def _resolve_log_source(self, explicit_source_type: Optional[str] = None) -> Tuple[Path, bool, str]:
         """
         Determines the active log source path and source type.
         Resolution Priority:
-        1. Explicitly requested path (if readable) -> CUSTOM_FILE or SAMPLE_LOG
+        1. Explicitly requested path (if readable) -> CUSTOM_FILE, SAMPLE_LOG, or PUBLIC_DATASET
         2. Real System authentication logs (/var/log/auth.log or /var/log/secure) -> SYSTEM_LOG
         3. Default sample log fallback -> SAMPLE_LOG
         """
@@ -68,20 +74,38 @@ class LogCollector:
         if self.requested_path:
             sanitized = self._sanitize_path(self.requested_path)
             if sanitized and self._is_readable(sanitized):
-                # Categorize as SAMPLE_LOG if inside sample directory, else CUSTOM_FILE
-                try:
-                    is_sample_dir = (
-                        SAMPLE_LOG_DIR.resolve() in sanitized.parents
-                        or sanitized.parent == SAMPLE_LOG_DIR.resolve()
-                    )
-                except Exception:
-                    is_sample_dir = False
+                if explicit_source_type:
+                    src_type = explicit_source_type
+                else:
+                    # Categorize source type based on location
+                    try:
+                        resolved_sample_dir = SAMPLE_LOG_DIR.resolve()
+                        resolved_public_dir = PUBLIC_DATASET_DIR.resolve()
+                        
+                        is_sample = (
+                            resolved_sample_dir in sanitized.parents
+                            or sanitized.parent == resolved_sample_dir
+                        )
+                        is_public = (
+                            resolved_public_dir in sanitized.parents
+                            or sanitized.parent == resolved_public_dir
+                        )
+                    except Exception:
+                        is_sample = False
+                        is_public = False
 
-                src_type = SOURCE_TYPE_SAMPLE if is_sample_dir else SOURCE_TYPE_CUSTOM
+                    if is_sample:
+                        src_type = SOURCE_TYPE_SAMPLE
+                    elif is_public:
+                        src_type = SOURCE_TYPE_PUBLIC
+                    else:
+                        src_type = SOURCE_TYPE_CUSTOM
+
                 logger.info(f"Using requested log file: {sanitized} (Source Type: {src_type})")
                 return sanitized, False, src_type
             else:
                 logger.warning(f"Requested log file '{self.requested_path}' is missing or unreadable.")
+
 
         # Priority 2: Real System authentication log files
         for sys_path in SYSTEM_LOG_PATHS:

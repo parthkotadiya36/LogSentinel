@@ -6,9 +6,11 @@
 
 let activeAlertsCache = [];
 let currentView = "dashboard";
+let activeRunId = null;
 
 document.addEventListener("DOMContentLoaded", () => {
   setupNavigationHandlers();
+  setupSourceTabHandlers();
   setupGlobalActionHandlers();
   setupModalHandlers();
   setupPeriodicRefresh();
@@ -19,6 +21,31 @@ document.addEventListener("DOMContentLoaded", () => {
   const initialView = getInitialView();
   switchView(initialView, false);
 });
+
+// ===================================================
+// Log Source Input Mode Tab Switcher
+// ===================================================
+
+function setupSourceTabHandlers() {
+  const tabs = document.querySelectorAll(".source-mode-tabs .tab-mode-btn");
+  tabs.forEach(tab => {
+    tab.addEventListener("click", () => {
+      tabs.forEach(t => t.classList.remove("active"));
+      tab.classList.add("active");
+
+      const mode = tab.getAttribute("data-mode");
+      const panels = ["sample", "public", "upload"];
+      panels.forEach(p => {
+        const panelEl = document.getElementById(`panel-mode-${p}`);
+        if (panelEl) {
+          panelEl.style.display = (p === mode) ? "block" : "none";
+          if (p === mode) panelEl.classList.add("active");
+          else panelEl.classList.remove("active");
+        }
+      });
+    });
+  });
+}
 
 // ===================================================
 // Single-Page View Navigation Logic
@@ -102,18 +129,35 @@ function switchView(viewName, updateHash = true) {
 }
 
 // ===================================================
-// Global Actions (Scan, Reset, Sample Attack Triggers)
+// Global Actions (Scan, Reset, Upload, Public Dataset)
 // ===================================================
 
 function setupGlobalActionHandlers() {
   const btnRunScan = document.getElementById("btn-run-scan");
+  const btnRunPublic = document.getElementById("btn-run-public-scan");
+  const uploadForm = document.getElementById("upload-log-form");
   const btnReset = document.getElementById("btn-reset-db");
   const sampleSelector = document.getElementById("sample-attack-select");
+  const publicSelector = document.getElementById("public-dataset-select");
 
   if (btnRunScan) {
     btnRunScan.addEventListener("click", () => {
       const selectedSample = sampleSelector ? sampleSelector.value : null;
-      triggerScan(selectedSample);
+      triggerScan("SAMPLE_LOG", selectedSample);
+    });
+  }
+
+  if (btnRunPublic) {
+    btnRunPublic.addEventListener("click", () => {
+      const selectedDataset = publicSelector ? publicSelector.value : "Linux_2k.log";
+      triggerScan("PUBLIC_DATASET", null, selectedDataset);
+    });
+  }
+
+  if (uploadForm) {
+    uploadForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      uploadAndAnalyzeLog();
     });
   }
 
@@ -152,10 +196,16 @@ function setupPeriodicRefresh() {
   }, 15000);
 }
 
-async function triggerScan(sampleName = null) {
-  showNotification("Executing threat scan...", "info");
+async function triggerScan(sourceType = "SAMPLE_LOG", sampleName = null, publicDatasetName = null) {
+  showNotification("Executing format-aware security threat scan...", "info");
   try {
-    const payload = sampleName ? { sample: sampleName } : {};
+    let payload = { source_type: sourceType };
+    if (sourceType === "SAMPLE_LOG" && sampleName) {
+      payload.sample = sampleName;
+    } else if (sourceType === "PUBLIC_DATASET") {
+      payload.public_dataset = publicDatasetName || "Linux_2k.log";
+    }
+
     const res = await fetch("/api/scan", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -164,7 +214,10 @@ async function triggerScan(sampleName = null) {
 
     const data = await res.json();
     if (data.status === "success") {
-      showNotification(`Scan complete! Processed ${data.metrics.lines} lines, generated ${data.metrics.alerts} alerts.`, "success");
+      if (data.metrics && data.metrics.run_id) {
+        activeRunId = data.metrics.run_id;
+      }
+      showNotification(`Scan complete! Processed ${data.metrics.lines} lines, parsed ${data.metrics.events} events (${data.metrics.coverage_pct.toFixed(1)}% coverage), generated ${data.metrics.alerts} alerts.`, "success");
       refreshCurrentPage();
     } else {
       showNotification(`Scan error: ${data.message}`, "error");
@@ -174,12 +227,54 @@ async function triggerScan(sampleName = null) {
   }
 }
 
+async function uploadAndAnalyzeLog() {
+  const fileInput = document.getElementById("input-log-file");
+  if (!fileInput || !fileInput.files || fileInput.files.length === 0) {
+    showNotification("Please select a valid log file to upload.", "error");
+    return;
+  }
+
+  const file = fileInput.files[0];
+  if (file.size === 0) {
+    showNotification("Selected file is empty (0 bytes).", "error");
+    return;
+  }
+
+  showNotification(`Uploading and analyzing '${escapeHtml(file.name)}'...`, "info");
+  const formData = new FormData();
+  formData.append("file", file);
+
+  try {
+    const res = await fetch("/api/analyze-upload", {
+      method: "POST",
+      body: formData
+    });
+
+    const data = await res.json();
+    if (data.status === "success") {
+      if (data.metrics && data.metrics.run_id) {
+        activeRunId = data.metrics.run_id;
+      }
+      showNotification(`Uploaded log analyzed! ${data.metrics.lines} lines read, ${data.metrics.events} parsed events (${data.metrics.coverage_pct.toFixed(1)}% coverage).`, "success");
+      fileInput.value = "";
+      refreshCurrentPage();
+    } else {
+      showNotification(`Upload analysis failed: ${data.message}`, "error");
+    }
+  } catch (err) {
+    showNotification(`Upload error: ${err.message}`, "error");
+  }
+}
+
 async function resetDatabase() {
   try {
     const res = await fetch("/api/reset", { method: "POST" });
     const data = await res.json();
     if (data.status === "success") {
+      activeRunId = null;
       showNotification("Database reset complete.", "success");
+      const summaryCard = document.getElementById("analysis-summary-card");
+      if (summaryCard) summaryCard.style.display = "none";
       refreshCurrentPage();
     }
   } catch (err) {
@@ -203,7 +298,12 @@ function refreshCurrentPage(silent = false) {
 
 async function loadDashboardStats(silent = false) {
   try {
-    const res = await fetch("/api/stats");
+    let url = "/api/stats";
+    if (activeRunId) {
+      url += `?run_id=${encodeURIComponent(activeRunId)}`;
+    }
+
+    const res = await fetch(url);
     const json = await res.json();
     if (json.status !== "success") return;
 
@@ -221,25 +321,92 @@ async function loadDashboardStats(silent = false) {
     setText("cnt-medium", (stats.severity_counts?.MEDIUM || 0).toLocaleString());
     setText("cnt-low", (stats.severity_counts?.LOW || 0).toLocaleString());
 
-    // Log Source Status & Pill
-    if (stats.log_source) {
-      const srcType = stats.log_source.source_type || "SAMPLE_LOG";
-      setText("source-path", stats.log_source.filename || stats.log_source.path);
-      
-      const tagPill = document.getElementById("source-type-tag");
-      if (tagPill) {
-        tagPill.textContent = srcType;
-        tagPill.className = `source-type-pill ${srcType === 'SYSTEM_LOG' ? 'system' : srcType === 'SAMPLE_LOG' ? 'sample' : ''}`;
+    // Log Source Status & Header Pill
+    let activeSrcType = "SAMPLE_LOG";
+    let activeSrcName = "auth_mixed_attack.log";
+
+    if (stats.last_run) {
+      activeSrcType = stats.last_run.source_type || "SAMPLE_LOG";
+      activeSrcName = stats.last_run.source_name || stats.last_run.log_source_used || "auth_mixed_attack.log";
+    } else if (stats.log_source) {
+      activeSrcType = stats.log_source.source_type || "SAMPLE_LOG";
+      activeSrcName = stats.log_source.filename || stats.log_source.path;
+    }
+
+    setText("source-path", activeSrcName);
+    
+    const tagPill = document.getElementById("source-type-tag");
+    if (tagPill) {
+      tagPill.textContent = activeSrcType;
+      const classMap = {
+        "SYSTEM_LOG": "system",
+        "SAMPLE_LOG": "sample",
+        "PUBLIC_DATASET": "public",
+        "CUSTOM_FILE": "custom"
+      };
+      tagPill.className = `source-type-pill ${classMap[activeSrcType] || 'sample'}`;
+    }
+
+    const dot = document.getElementById("status-dot");
+    if (dot) {
+      if (activeSrcType === "SYSTEM_LOG") {
+        dot.classList.remove("fallback");
+        dot.title = "Using live system log file";
+      } else {
+        dot.classList.add("fallback");
+        dot.title = `Active Source: ${activeSrcType}`;
+      }
+    }
+
+    // Analysis Summary Banner Card Update
+    const summaryCard = document.getElementById("analysis-summary-card");
+    if (summaryCard && (stats.total_events > 0 || stats.last_run)) {
+      summaryCard.style.display = "block";
+      const srcCodeEl = document.getElementById("summary-source-name");
+      if (srcCodeEl) {
+        srcCodeEl.innerHTML = `Active Log Source: <code>${escapeHtml(activeSrcName)}</code> (${escapeHtml(activeSrcType)})`;
       }
 
-      const dot = document.getElementById("status-dot");
-      if (dot) {
-        if (stats.log_source.is_fallback) {
-          dot.classList.add("fallback");
-          dot.title = "Using lab sample log fallback";
+      const covPct = typeof stats.coverage_pct === "number" ? stats.coverage_pct : 100.0;
+      const isSupported = stats.is_supported_format !== false && covPct >= 98.0;
+
+      setText("sum-total-lines", (stats.total_lines_read || stats.total_events).toLocaleString());
+      setText("sum-parsed-events", (stats.total_events || 0).toLocaleString());
+      setText("sum-coverage-pct", `${covPct.toFixed(1)}%`);
+      setText("sum-unparsed-lines", (stats.unparsed_lines || 0).toLocaleString());
+      setText("sum-alerts-count", (stats.total_alerts || 0).toLocaleString());
+
+      const eventCounts = stats.event_type_counts || {};
+      const authFailures = (eventCounts.AUTH_FAILURE || 0) + (eventCounts.INVALID_USER || 0);
+      const authSuccesses = eventCounts.AUTH_SUCCESS || 0;
+      const invalidUsers = eventCounts.INVALID_USER || 0;
+      const sudoExecs = eventCounts.SUDO_EXEC || 0;
+
+      setText("sum-auth-failures", authFailures.toLocaleString());
+      setText("sum-auth-successes", authSuccesses.toLocaleString());
+      setText("sum-invalid-users", invalidUsers.toLocaleString());
+      setText("sum-sudo-execs", sudoExecs.toLocaleString());
+
+      const parseBadge = document.getElementById("summary-parse-badge");
+      if (parseBadge) {
+        if (!isSupported) {
+          parseBadge.textContent = `${covPct.toFixed(1)}% Coverage (Low Quality)`;
+          parseBadge.className = "badge badge-warning";
         } else {
-          dot.classList.remove("fallback");
-          dot.title = "Using live system log file";
+          parseBadge.textContent = `${covPct.toFixed(1)}% Parsed (Verified)`;
+          parseBadge.className = "badge badge-success";
+        }
+      }
+
+      // Quality Warning Banner Toggle
+      const warnBox = document.getElementById("analysis-quality-warning");
+      const warnCovSpan = document.getElementById("warn-cov-pct");
+      if (warnBox) {
+        if (!isSupported) {
+          warnBox.style.display = "block";
+          if (warnCovSpan) warnCovSpan.textContent = `${covPct.toFixed(1)}%`;
+        } else {
+          warnBox.style.display = "none";
         }
       }
     }
@@ -287,7 +454,12 @@ async function loadRecentAlertsPreview() {
   if (!container) return;
 
   try {
-    const res = await fetch("/api/alerts?limit=5");
+    let url = "/api/alerts?limit=5";
+    if (activeRunId) {
+      url += `&run_id=${encodeURIComponent(activeRunId)}`;
+    }
+
+    const res = await fetch(url);
     const json = await res.json();
     if (!json.alerts || json.alerts.length === 0) {
       container.innerHTML = `<p style="color: var(--text-muted); font-size: 13px; padding: 12px 0;">No security alerts detected. Run a LogSentinel threat scan to populate the dashboard.</p>`;
@@ -345,6 +517,7 @@ async function loadAlertsList() {
   const ip = document.getElementById("filter-ip")?.value || "";
 
   let url = "/api/alerts?limit=100";
+  if (activeRunId) url += `&run_id=${encodeURIComponent(activeRunId)}`;
   if (sev) url += `&severity=${encodeURIComponent(sev)}`;
   if (rule) url += `&rule_id=${encodeURIComponent(rule)}`;
   if (ip) url += `&src_ip=${encodeURIComponent(ip)}`;
@@ -407,6 +580,7 @@ async function loadEventsList() {
   const search = document.getElementById("input-search-events")?.value || "";
 
   let url = "/api/events?limit=100";
+  if (activeRunId) url += `&run_id=${encodeURIComponent(activeRunId)}`;
   if (type) url += `&event_type=${encodeURIComponent(type)}`;
   if (source) url += `&source_type=${encodeURIComponent(source)}`;
   if (search) url += `&search=${encodeURIComponent(search)}`;

@@ -1,0 +1,8 @@
+Rule,What it detects,Condition,Severity,Window
+RULE_01,SSH Brute Force,5–14 failures from same IP,HIGH,10 min
+,,15+ failures from same IP,CRITICAL,10 min
+RULE_02,Successful login after repeated failures,"3+ failures followed by success, same IP and same user",HIGH,15 min
+RULE_03,Password Spraying,3+ different usernames targeted from same IP,CRITICAL,10 min
+RULE_04,Suspicious Sudo Activity,1–2 sudo failures,MEDIUM,5 min
+,,3+ sudo failures,HIGH,5 min
+RULE_05,Authentication Failure Spike,More than 20 total failures,MEDIUM,5 min

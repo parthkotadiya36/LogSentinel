@@ -58,7 +58,13 @@ class DetectionEngine:
 
         # Save generated alerts to database (utilizing fingerprint deduplication)
         saved_alerts = []
+        default_run_id = events[0].run_id if events and hasattr(events[0], "run_id") else None
+        default_source_name = events[0].source_name if events and hasattr(events[0], "source_name") else None
+
         for alert in generated_alerts:
+            run_id = alert.get("run_id") or default_run_id
+            source_name = alert.get("source_name") or default_source_name
+
             alert_id = self.db.insert_alert(
                 timestamp=alert["timestamp"],
                 rule_id=alert["rule_id"],
@@ -70,12 +76,17 @@ class DetectionEngine:
                 description=alert["description"],
                 evidence=alert.get("evidence"),
                 recommendation=alert.get("recommendation"),
+                source_name=source_name,
+                run_id=run_id,
             )
             alert["id"] = alert_id
+            alert["run_id"] = run_id
+            alert["source_name"] = source_name
             saved_alerts.append(alert)
 
         logger.info(f"Detection Engine analysis completed: {len(saved_alerts)} alerts generated.")
         return saved_alerts
+
 
     def _rule_ssh_brute_force(self, events: List[ParsedEvent]) -> List[Dict[str, Any]]:
         """

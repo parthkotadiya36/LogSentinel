@@ -1,0 +1,22 @@
+# LogSentinel Public Dataset Subset — Derived from LogHub OpenSSH Benchmark Dataset
+# Source: LogPAI / LogHub OpenSSH (https://github.com/logpai/loghub)
+# License: Apache-2.0
+# Purpose: Open-source public dataset sample for security log parsing and threat validation.
+Dec 10 06:55:46 combo sshd[28188]: Failed password for invalid user admin from 218.188.2.4 port 3824 ssh2
+Dec 10 06:55:48 combo sshd[28188]: Failed password for invalid user admin from 218.188.2.4 port 3825 ssh2
+Dec 10 06:55:50 combo sshd[28188]: Failed password for invalid user root from 218.188.2.4 port 3826 ssh2
+Dec 10 06:55:52 combo sshd[28188]: Failed password for invalid user root from 218.188.2.4 port 3827 ssh2
+Dec 10 06:55:54 combo sshd[28188]: Failed password for invalid user test from 218.188.2.4 port 3828 ssh2
+Dec 10 06:55:56 combo sshd[28188]: Failed password for invalid user guest from 218.188.2.4 port 3829 ssh2
+Dec 10 07:10:12 combo sshd[28200]: Accepted password for falko from 192.168.1.50 port 49152 ssh2
+Dec 10 07:15:01 combo sudo:   falko : TTY=pts/0 ; PWD=/home/falko ; USER=root ; COMMAND=/bin/cat /var/log/auth.log
+Dec 10 08:01:10 combo sshd[28210]: Failed password for root from 185.220.101.5 port 51200 ssh2
+Dec 10 08:01:15 combo sshd[28210]: Failed password for root from 185.220.101.5 port 51202 ssh2
+Dec 10 08:01:20 combo sshd[28210]: Failed password for root from 185.220.101.5 port 51204 ssh2
+Dec 10 08:01:25 combo sshd[28210]: Failed password for root from 185.220.101.5 port 51206 ssh2
+Dec 10 08:01:30 combo sshd[28210]: Failed password for root from 185.220.101.5 port 51208 ssh2
+Dec 10 08:01:35 combo sshd[28210]: Failed password for root from 185.220.101.5 port 51210 ssh2
+Dec 10 09:20:00 combo sshd[28230]: Invalid user support from 104.244.76.13
+Dec 10 09:20:05 combo sshd[28231]: Failed password for invalid user support from 104.244.76.13 port 40100 ssh2
+Dec 10 09:20:10 combo sshd[28232]: Failed password for invalid user deploy from 104.244.76.13 port 40102 ssh2
+Dec 10 09:20:15 combo sshd[28233]: Failed password for invalid user oracle from 104.244.76.13 port 40104 ssh2

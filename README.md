@@ -88,20 +88,25 @@ LogSentinel/
 │       ├── dashboard.html    # Overview dashboard & stats
 │       ├── alerts.html       # Filterable alert log
 │       └── events.html       # Raw event search viewer
+├── data/
+│   └── public/               # LogHub public benchmark datasets (e.g., OpenSSH)
 ├── samples/                  # Laboratory attack simulation log files
 │   ├── auth_normal.log
 │   ├── auth_bruteforce.log
 │   ├── auth_spray.log
 │   ├── auth_sudo_abuse.log
 │   └── auth_mixed_attack.log
-├── tests/                    # Comprehensive Pytest test suite (107 tests passing)
+├── uploads/                  # Secure isolated directory for user-uploaded log files
+├── tests/                    # Comprehensive Pytest test suite (117 tests passing)
+│   ├── test_analysis_pipeline.py# End-to-end multi-source analysis pipeline tests
 │   ├── test_cli.py           # CLI commands and report export tests
 │   ├── test_collector.py     # Log source auto-detection and safety tests
 │   ├── test_dashboard.py     # Flask dashboard API and XSS safety tests
 │   ├── test_db.py            # SQLite schema, migration, and fingerprint tests
 │   ├── test_engine.py        # Threat detection rules and threshold boundary tests
 │   ├── test_parser.py        # Regex normalization and edge-case tests
-│   └── test_samples.py       # Laboratory attack dataset validation tests
+│   ├── test_samples.py       # Laboratory attack dataset validation tests
+│   └── test_upload_security.py# Secure file upload validation and boundary tests
 ├── conftest.py               # Test runner configuration
 ├── requirements.txt          # Python dependencies
 └── README.md                 # Documentation
@@ -134,7 +139,8 @@ LogSentinel provides a comprehensive CLI for ingesting logs, executing correlati
 #### Log Source Types:
 - **`SYSTEM_LOG`**: Primary Linux authentication log auto-detected on host (`/var/log/auth.log` or `/var/log/secure`).
 - **`SAMPLE_LOG`**: Synthetic laboratory sample log files (`samples/*.log`) used when host logs are restricted or during lab testing.
-- **`CUSTOM_FILE`**: User-specified custom log file path provided via `--log-file`.
+- **`PUBLIC_DATASET`**: Open-source LogHub benchmark datasets (`data/public/*.log`) for standardized security evaluations.
+- **`CUSTOM_FILE`**: User-specified custom log file or uploaded file analyzed via `--log-file` or Web Upload.
 
 #### Core CLI Examples:
 
@@ -145,24 +151,27 @@ python3 cli.py --scan
 # 2. Scan Custom Log File
 python3 cli.py --log-file samples/auth_mixed_attack.log
 
-# 3. Synthetic Laboratory Attack Simulations
+# 3. Analyze LogHub Public Benchmark Dataset
+python3 cli.py --public-dataset openssh_sample.log
+
+# 4. Synthetic Laboratory Attack Simulations
 python3 cli.py --sample-attack normal
 python3 cli.py --sample-attack bruteforce
 python3 cli.py --sample-attack spray
 python3 cli.py --sample-attack sudo
 python3 cli.py --sample-attack mixed
 
-# 4. View Database Summary Statistics
+# 5. View Database Summary Statistics
 python3 cli.py --stats
 
-# 5. Reset Laboratory Database (Clears events, alerts, and metrics)
+# 6. Reset Laboratory Database (Clearing events, alerts, and metrics)
 python3 cli.py --reset
 python3 cli.py --reset --force    # Bypass interactive confirmation prompt
 
-# 6. Export Scan Results to JSON Report
+# 7. Export Scan Results to JSON Report
 python3 cli.py --sample-attack mixed --export-json scan_report.json
 
-# 7. Export Generated Alerts to CSV File
+# 8. Export Generated Alerts to CSV File
 python3 cli.py --sample-attack mixed --export-csv alerts_report.csv
 ```
 
@@ -172,9 +181,10 @@ Start the Flask web dashboard:
 python3 dashboard/app.py
 ```
 Open your browser and navigate to `http://127.0.0.1:5000` to inspect:
-- **Overview Page (`/`)**: Live statistics, severity breakdown bar, top attacking IPs, top targeted users.
+- **Overview Page (`/`)**: Multi-modal source selector (Built-in Samples, LogHub Public Datasets, Secure File Upload), Analysis Summary banner, severity breakdown bar, top attacking IPs, and targeted users.
 - **Alerts Page (`/alerts`)**: Filter security alerts by severity (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW`).
-- **Events Page (`/events`)**: Search raw parsed events by IP, username, or message text.
+- **Events Page (`/events`)**: Search raw parsed events by IP, username, or message text with event type filtering.
+
 
 ---
 

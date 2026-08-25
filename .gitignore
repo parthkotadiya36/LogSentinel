@@ -25,7 +25,13 @@ ENV/
 *.swp
 *.swo
 
+# Uploads directory
+uploads/
+data/uploads/
+
 # Temporary / OS files
 .DS_Store
 *.log
 !samples/*.log
+!data/public/*.log
+
