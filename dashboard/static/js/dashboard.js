@@ -1,699 +1,256 @@
-/**
- * LogSentinel Security Dashboard Frontend JavaScript
- * Single-Page Application (SPA) view switching, REST API fetching, dynamic DOM rendering,
- * threat scans, alert inspection, and XSS-safe text escaping.
- */
-
-let activeAlertsCache = [];
-let currentView = "dashboard";
-let activeRunId = null;
-
-document.addEventListener("DOMContentLoaded", () => {
-  setupNavigationHandlers();
-  setupSourceTabHandlers();
-  setupGlobalActionHandlers();
-  setupModalHandlers();
-  setupPeriodicRefresh();
-  initAlertsPageListeners();
-  initEventsPageListeners();
-
-  // Initial View Determination based on URL Hash or Pathname
-  const initialView = getInitialView();
-  switchView(initialView, false);
-});
-
-// ===================================================
-// Log Source Input Mode Tab Switcher
-// ===================================================
-
-function setupSourceTabHandlers() {
-  const tabs = document.querySelectorAll(".source-mode-tabs .tab-mode-btn");
-  tabs.forEach(tab => {
-    tab.addEventListener("click", () => {
-      tabs.forEach(t => t.classList.remove("active"));
-      tab.classList.add("active");
-
-      const mode = tab.getAttribute("data-mode");
-      const panels = ["sample", "public", "upload"];
-      panels.forEach(p => {
-        const panelEl = document.getElementById(`panel-mode-${p}`);
-        if (panelEl) {
-          panelEl.style.display = (p === mode) ? "block" : "none";
-          if (p === mode) panelEl.classList.add("active");
-          else panelEl.classList.remove("active");
-        }
-      });
+'use strict';
+const $ = id => document.getElementById(id);
+const titles = {dashboard:'Activity overview',alerts:'Security alerts',events:'Event explorer'};
+const limit = 25;
+let active, revision=0, pageRevision=0, offset=0, stats, windowFilter, timer;
+const value = id => $(id).value;
+function node(tag,content,style='') {
+  const el=document.createElement(tag);
+  el.textContent=content??'—';
+  if(style) el.className=style;
+  return el;
+}
+function button(text,action,style) {
+  const el=node('button',text,style);
+  el.onclick=action;
+  return el;
+}
+function select(id,options,preferred='') {
+  const el=$(id);
+  el.replaceChildren(...options.map(([key,title])=>new Option(title,key)));
+  if(options.some(([key])=>key===preferred)) el.value=preferred;
+}
+async function api(path,params={},options={}) {
+  const query=new URLSearchParams(Object.entries(params).filter(([,v])=>v!=='' && v!=null));
+  const response=await fetch('/api/'+path+'?'+query,options);
+  const data=await response.json();
+  if(!response.ok || data.status!=='success') throw Error(data.message||'Unable to load data.');
+  return data;
+}
+function error(e) { $('notice').textContent=e.message; }
+function badge(level) {return node('span',level,'badge '+level);}
+function table(id,headers,rows,empty) {
+  const wrap=node('div','','scroll');
+  if(!rows.length) return $(id).replaceChildren(node('p',empty));
+  const tab=document.createElement('table');
+  const heading=tab.createTHead().insertRow();
+  for(const title of headers) heading.append(node('th',title));
+  const body=tab.createTBody();
+  for(const row of rows) {
+    const tr=body.insertRow();
+    row.forEach((v,i)=>{
+      const td=tr.insertCell();
+      td.dataset.label=headers[i];
+      td.append(v instanceof Node?v:node('span',v||'—'));
     });
+  }
+  wrap.append(tab);
+  $(id).replaceChildren(wrap);
+}
+function inspect(a) {
+  $('rule-title').textContent=a.rule_name;
+  const detail=$('detail');
+  detail.replaceChildren(badge(a.severity),node('p',a.description),
+    node('p','Recommended review'),node('strong',a.recommendation||'Review the underlying events.'),
+    node('p',a.rule_id+' · '+a.timestamp+' · '+a.event_count+' events'),
+    node('pre',JSON.stringify(a.evidence||{},null,2)));
+  if(a.source_ip) detail.append(button('Events from this source →',()=>{
+    $('inspector').close();
+    filterEvents(null,a.source_ip);
+  },'primary'));
+  $('inspector').showModal();
+}
+function alertRows(id,items) {
+  table(id,['Time','Severity','Detection','Source','Account','Evidence'],items.map(a=>[
+    a.timestamp,badge(a.severity),a.rule_name,a.source_ip,a.target_user,button('Inspect',()=>inspect(a))
+  ]),'No alerts match this selection.');
+}
+function bars(id,pairs,denominator,colors=false) {
+  const box=$(id);
+  box.replaceChildren();
+  for(const [name,n] of pairs) {
+    const row=node('div','','line');
+    const track=node('div','','track');
+    const fill=node('i','',colors?name:'');
+    fill.style.width=100*n/Math.max(denominator,1)+'%';
+    track.append(fill);
+    row.append(node('span',String(name).toLowerCase().replaceAll('_',' ')),track,node('b',n));
+    box.append(row);
+  }
+  if(!pairs.length) box.append(node('p','No matching events.'));
+}
+function filterEvents(w,ip='') {
+  windowFilter=w;
+  $('query').value=ip;
+  $('type').value=$('origin').value='';
+  location.hash='events';
+}
+function overview(s,alerts) {
+  const ml=s.ml;
+  const ready=ml.state==='ready';
+  const high=['CRITICAL','HIGH'].reduce((n,k)=>n+(s.severity_counts[k]||0),0);
+  $('cards').replaceChildren();
+  for(const [label,n,caption] of [
+    ['Parsed events',s.total_events,(s.total_lines_read??s.total_events)+' log lines'],
+    ['Rule alerts',s.total_alerts,high+' high or critical'],
+    ['Unusual windows',ready?ml.unusual:'—',ml.windows+' windows evaluated'],
+    ['Parser coverage',Number(s.coverage_pct).toFixed(1)+'%',s.unparsed_lines+' unparsed lines']
+  ]) {
+    const card=node('div','');
+    card.append(node('span',label),node('strong',n),node('span',caption));
+    $('cards').append(card);
+  }
+  $('signal').textContent=!ready?'No comparison available':ml.unusual?
+    ml.unusual+' unusual '+(ml.unusual===1?'window':'windows')+' to review':'Activity near the baseline';
+  $('context').textContent=ready?
+    'Top five-minute windows by distance. '+ml.baseline_windows+' reference windows · threshold '+ml.threshold+'. Select a row to see its events.':
+    ml.state==='invalid_baseline'?'Choose a different run with authentication activity.':'No supported authentication windows in this run.';
+  if (!value('baseline') && ready) $('context').textContent+=' Small demo baseline. Choose a reviewed run for real logs.';
+  $('windows').replaceChildren();
+  for(const w of ml.top) {
+    const row=button('',()=>filterEvents(w),'window');
+    row.append(node('b',w.distance.toFixed(2)+(w.unusual?' ↑':'')),node('strong',w.source+' · '+w.host),
+      node('span',w.start.replace('T',' ')+' · '+w.events+' events'),node('span',w.reasons.join(' • ')));
+    $('windows').append(row);
+  }
+  if(!s.is_supported_format) $('notice').textContent='Partial parser coverage. Review unparsed lines before relying on the result.';
+  const types=Object.entries(s.event_type_counts||{}).sort((a,b)=>b[1]-a[1]);
+  select('type',[['','All events'],...types.map(([t])=>[t,t])],value('type'));
+  bars('severity',['CRITICAL','HIGH','MEDIUM','LOW'].map(k=>[k,s.severity_counts[k]||0]),s.total_alerts,true);
+  bars('mix',types.slice(0,6),s.total_events);
+  for(const [id,values,key] of [['accounts',s.top_targeted_users,'username'],['sources',s.top_attacking_ips,'src_ip']]) {
+    const rows=(values||[]).slice(0,5);
+    bars(id,rows.map(r=>[r[key],r.count]),rows[0]?.count);
+  }
+  alertRows('recent',alerts);
+}
+async function refresh() {
+  const token=++revision;
+  ++pageRevision;
+  clearTimeout(timer);
+  $('export').disabled=true;
+  $('overview').hidden=true;
+  $('empty').hidden=true;
+  $('alert-list').replaceChildren();
+  $('event-list').replaceChildren();
+  const runs=(await api('runs')).runs;
+  if(token!==revision) return;
+  const choices=runs.map(r=>[r.run_id,r.source_name+' · '+r.run_timestamp]);
+  select('run',choices.length?choices:[['','No saved runs']],value('run'));
+  const id=value('run');
+  select('baseline',[['','Built-in normal activity'],...choices.filter(([key])=>key!==id)],value('baseline'));
+  const params={run_id:id};
+  const [summary,recent]=await Promise.all([
+    api('stats',{...params,baseline_run_id:value('baseline')}),api('alerts',{...params,limit:5})
+  ]);
+  if(token!==revision)return;
+  stats=summary.data;
+  const empty=!stats.last_run&&!stats.total_events&&!stats.total_alerts;
+  $('notice').textContent='';
+  $('empty').hidden=!empty;
+  $('overview').hidden=$('export').disabled=empty;
+  if(!empty)overview(stats,recent.alerts);
+  await list();
+}
+async function list() {
+  if(active==='dashboard')return;
+  const token=++pageRevision;
+  const events=active==='events';
+  const params=events?{search:value('query'),source_type:value('origin'),event_type:value('type')}:
+    {severity:value('level'),rule_id:value('rule'),src_ip:value('ip')};
+  if(events && windowFilter)Object.assign(params,{
+    window_host:windowFilter.host,window_source:windowFilter.source,window_start:windowFilter.start
   });
+  const id=events?'event-list':'alert-list';
+  $(id).replaceChildren(node('p','Loading…'));
+  const payload=await api(active,{...params,run_id:value('run'),offset,limit:limit+1});
+  if(token!==pageRevision)return;
+  const rows=payload[active].slice(0,limit);
+  if(events) {
+    table(id,['Time','Event','Account','Source','Raw log'],rows.map(e=>[
+      e.timestamp,badge(e.event_type),e.username,e.src_ip,node('code',e.raw_line)
+    ]),'No events match this selection.');
+    if(windowFilter) $(id).prepend(button(windowFilter.start+' · '+windowFilter.source+' · Clear window ×',()=>{
+      windowFilter=null;offset=0;list().catch(error);
+    }));
+  } else alertRows(id,rows);
+  const controls=node('div','','row');
+  const previous=button('← Previous',()=>{offset-=limit;list().catch(error);});
+  const next=button('Next →',()=>{offset+=limit;list().catch(error);});
+  previous.disabled=!offset;
+  next.disabled=payload[active].length<=limit;
+  controls.append(previous,node('p',rows.length?(offset+1)+'–'+(offset+rows.length):'0 results'),next);
+  $(id).append(controls);
 }
-
-// ===================================================
-// Single-Page View Navigation Logic
-// ===================================================
-
-function getInitialView() {
-  const hash = window.location.hash.replace("#", "").toLowerCase();
-  if (["dashboard", "alerts", "events"].includes(hash)) {
-    return hash;
+function navigate() {
+  const name=location.hash.slice(1)||location.pathname.slice(1);
+  active=Object.hasOwn(titles,name)?name:'dashboard';
+  offset=0;
+  if(active!=='events')windowFilter=null;
+  for(const id in titles)$(id).hidden=id!==active;
+  for(const a of document.querySelectorAll('nav a')) {
+    if(a.hash==='#'+active)a.setAttribute('aria-current','page');
+    else a.removeAttribute('aria-current');
   }
-
-  const path = window.location.pathname.toLowerCase();
-  if (path.includes("/alerts")) return "alerts";
-  if (path.includes("/events")) return "events";
-
-  return "dashboard";
+  $('title').textContent=titles[active];
+  window.scrollTo(0,0);
 }
-
-function setupNavigationHandlers() {
-  const navItems = document.querySelectorAll(".sidebar-nav a[data-view]");
-  navItems.forEach(item => {
-    item.addEventListener("click", (e) => {
-      e.preventDefault();
-      const targetView = item.getAttribute("data-view");
-      switchView(targetView, true);
-    });
-  });
-
-  window.addEventListener("hashchange", () => {
-    const hashView = getInitialView();
-    if (hashView !== currentView) {
-      switchView(hashView, false);
-    }
-  });
-}
-
-function switchView(viewName, updateHash = true) {
-  const validViews = ["dashboard", "alerts", "events"];
-  if (!validViews.includes(viewName)) {
-    viewName = "dashboard";
-  }
-
-  currentView = viewName;
-
-  // 1. Hide all view sections, show target section
-  validViews.forEach(v => {
-    const sec = document.getElementById(`view-${v}`);
-    if (sec) {
-      sec.style.display = (v === viewName) ? "block" : "none";
-    }
-  });
-
-  // 2. Update Sidebar Active Navigation Styling
-  document.querySelectorAll(".sidebar-nav .nav-item").forEach(el => el.classList.remove("active"));
-  const activeNav = document.getElementById(`nav-${viewName}`);
-  if (activeNav) activeNav.classList.add("active");
-
-  // 3. Update Breadcrumb Title
-  const breadcrumb = document.getElementById("breadcrumb-current-text");
-  if (breadcrumb) {
-    breadcrumb.textContent = viewName === "alerts" ? "Alerts Log" : viewName === "events" ? "Raw Events" : "Dashboard";
-  }
-
-  // 4. Update URL Hash without page reload
-  if (updateHash) {
-    if (window.history && window.history.pushState) {
-      window.history.pushState(null, "", `#${viewName}`);
-    } else {
-      window.location.hash = `#${viewName}`;
-    }
-  }
-
-  // 5. Load Data for Active View
-  if (viewName === "dashboard") {
-    loadDashboardStats();
-  } else if (viewName === "alerts") {
-    loadAlertsList();
-  } else if (viewName === "events") {
-    loadEventsList();
-  }
-}
-
-// ===================================================
-// Global Actions (Scan, Reset, Upload, Public Dataset)
-// ===================================================
-
-function setupGlobalActionHandlers() {
-  const btnRunScan = document.getElementById("btn-run-scan");
-  const btnRunPublic = document.getElementById("btn-run-public-scan");
-  const uploadForm = document.getElementById("upload-log-form");
-  const btnReset = document.getElementById("btn-reset-db");
-  const sampleSelector = document.getElementById("sample-attack-select");
-  const publicSelector = document.getElementById("public-dataset-select");
-
-  if (btnRunScan) {
-    btnRunScan.addEventListener("click", () => {
-      const selectedSample = sampleSelector ? sampleSelector.value : null;
-      triggerScan("SAMPLE_LOG", selectedSample);
-    });
-  }
-
-  if (btnRunPublic) {
-    btnRunPublic.addEventListener("click", () => {
-      const selectedDataset = publicSelector ? publicSelector.value : "Linux_2k.log";
-      triggerScan("PUBLIC_DATASET", null, selectedDataset);
-    });
-  }
-
-  if (uploadForm) {
-    uploadForm.addEventListener("submit", (e) => {
-      e.preventDefault();
-      uploadAndAnalyzeLog();
-    });
-  }
-
-  if (btnReset) {
-    btnReset.addEventListener("click", () => {
-      if (confirm("Are you sure you want to clear all security events and alerts from the database?")) {
-        resetDatabase();
-      }
-    });
-  }
-}
-
-function setupModalHandlers() {
-  const modal = document.getElementById("modal-alert-detail");
-  const closeBtn = document.getElementById("modal-close-btn");
-
-  if (closeBtn && modal) {
-    closeBtn.addEventListener("click", () => {
-      modal.style.display = "none";
-    });
-
-    window.addEventListener("click", (e) => {
-      if (e.target === modal) {
-        modal.style.display = "none";
-      }
-    });
-  }
-}
-
-function setupPeriodicRefresh() {
-  // Refresh current view telemetry every 15 seconds if active
-  setInterval(() => {
-    if (!document.hidden) {
-      refreshCurrentPage(true);
-    }
-  }, 15000);
-}
-
-async function triggerScan(sourceType = "SAMPLE_LOG", sampleName = null, publicDatasetName = null) {
-  showNotification("Executing format-aware security threat scan...", "info");
+async function analyze() {
+  const source=value('scenario');
+  const upload=source==='upload';
+  const payload=source==='public'?{source_type:'PUBLIC_DATASET',public_dataset:'openssh_sample.log'}:
+    {source_type:'SAMPLE_LOG',sample:source};
+  $('submit').disabled=$('try').disabled=true;
+  $('problem').textContent='';
   try {
-    let payload = { source_type: sourceType };
-    if (sourceType === "SAMPLE_LOG" && sampleName) {
-      payload.sample = sampleName;
-    } else if (sourceType === "PUBLIC_DATASET") {
-      payload.public_dataset = publicDatasetName || "Linux_2k.log";
-    }
-
-    const res = await fetch("/api/scan", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    });
-
-    const data = await res.json();
-    if (data.status === "success") {
-      if (data.metrics && data.metrics.run_id) {
-        activeRunId = data.metrics.run_id;
-      }
-      showNotification(`Scan complete! Processed ${data.metrics.lines} lines, parsed ${data.metrics.events} events (${data.metrics.coverage_pct.toFixed(1)}% coverage), generated ${data.metrics.alerts} alerts.`, "success");
-      refreshCurrentPage();
-    } else {
-      showNotification(`Scan error: ${data.message}`, "error");
-    }
-  } catch (err) {
-    showNotification(`Network error running scan: ${err.message}`, "error");
-  }
+    const res=await api(upload?'analyze-upload':'scan',{},upload?
+      {method:'POST',body:new FormData($('analyze'))}:
+      {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    $('input').close();
+    $('analyze').reset();
+    $('scenario').onchange();
+    select('run',[[res.metrics.run_id,res.metrics.log_source]]);
+    $('baseline').value='';
+    clearFilters();
+    history.replaceState(null,'','#dashboard');
+    navigate();
+    await refresh();
+  } catch(e) {
+    if($('input').open)$('problem').textContent=e.message;
+    else error(e);
+  } finally { $('submit').disabled=$('try').disabled=false; }
 }
-
-async function uploadAndAnalyzeLog() {
-  const fileInput = document.getElementById("input-log-file");
-  if (!fileInput || !fileInput.files || fileInput.files.length === 0) {
-    showNotification("Please select a valid log file to upload.", "error");
-    return;
-  }
-
-  const file = fileInput.files[0];
-  if (file.size === 0) {
-    showNotification("Selected file is empty (0 bytes).", "error");
-    return;
-  }
-
-  showNotification(`Uploading and analyzing '${escapeHtml(file.name)}'...`, "info");
-  const formData = new FormData();
-  formData.append("file", file);
-
-  try {
-    const res = await fetch("/api/analyze-upload", {
-      method: "POST",
-      body: formData
-    });
-
-    const data = await res.json();
-    if (data.status === "success") {
-      if (data.metrics && data.metrics.run_id) {
-        activeRunId = data.metrics.run_id;
-      }
-      showNotification(`Uploaded log analyzed! ${data.metrics.lines} lines read, ${data.metrics.events} parsed events (${data.metrics.coverage_pct.toFixed(1)}% coverage).`, "success");
-      fileInput.value = "";
-      refreshCurrentPage();
-    } else {
-      showNotification(`Upload analysis failed: ${data.message}`, "error");
-    }
-  } catch (err) {
-    showNotification(`Upload error: ${err.message}`, "error");
-  }
+function clearFilters() {
+  offset=0;windowFilter=null;
+  for(const el of document.querySelectorAll('.filters input,.filters select')) el.value='';
 }
-
-async function resetDatabase() {
-  try {
-    const res = await fetch("/api/reset", { method: "POST" });
-    const data = await res.json();
-    if (data.status === "success") {
-      activeRunId = null;
-      showNotification("Database reset complete.", "success");
-      const summaryCard = document.getElementById("analysis-summary-card");
-      if (summaryCard) summaryCard.style.display = "none";
-      refreshCurrentPage();
-    }
-  } catch (err) {
-    showNotification(`Error resetting database: ${err.message}`, "error");
-  }
-}
-
-function refreshCurrentPage(silent = false) {
-  if (currentView === "dashboard") {
-    loadDashboardStats(silent);
-  } else if (currentView === "alerts") {
-    loadAlertsList(silent);
-  } else if (currentView === "events") {
-    loadEventsList(silent);
-  }
-}
-
-// ===================================================
-// Overview Dashboard Functions
-// ===================================================
-
-async function loadDashboardStats(silent = false) {
-  try {
-    let url = "/api/stats";
-    if (activeRunId) {
-      url += `?run_id=${encodeURIComponent(activeRunId)}`;
-    }
-
-    const res = await fetch(url);
-    const json = await res.json();
-    if (json.status !== "success") return;
-
-    const stats = json.data;
-
-    // Stat Cards
-    setText("stat-total-events", (stats.total_events || 0).toLocaleString());
-    setText("stat-total-alerts", (stats.total_alerts || 0).toLocaleString());
-    setText("stat-critical-alerts", (stats.severity_counts?.CRITICAL || 0).toLocaleString());
-    setText("stat-high-alerts", (stats.severity_counts?.HIGH || 0).toLocaleString());
-
-    // Breakdown Counts
-    setText("cnt-critical", (stats.severity_counts?.CRITICAL || 0).toLocaleString());
-    setText("cnt-high", (stats.severity_counts?.HIGH || 0).toLocaleString());
-    setText("cnt-medium", (stats.severity_counts?.MEDIUM || 0).toLocaleString());
-    setText("cnt-low", (stats.severity_counts?.LOW || 0).toLocaleString());
-
-    // Log Source Status & Header Pill
-    let activeSrcType = "SAMPLE_LOG";
-    let activeSrcName = "auth_mixed_attack.log";
-
-    if (stats.last_run) {
-      activeSrcType = stats.last_run.source_type || "SAMPLE_LOG";
-      activeSrcName = stats.last_run.source_name || stats.last_run.log_source_used || "auth_mixed_attack.log";
-    } else if (stats.log_source) {
-      activeSrcType = stats.log_source.source_type || "SAMPLE_LOG";
-      activeSrcName = stats.log_source.filename || stats.log_source.path;
-    }
-
-    setText("source-path", activeSrcName);
-    
-    const tagPill = document.getElementById("source-type-tag");
-    if (tagPill) {
-      tagPill.textContent = activeSrcType;
-      const classMap = {
-        "SYSTEM_LOG": "system",
-        "SAMPLE_LOG": "sample",
-        "PUBLIC_DATASET": "public",
-        "CUSTOM_FILE": "custom"
-      };
-      tagPill.className = `source-type-pill ${classMap[activeSrcType] || 'sample'}`;
-    }
-
-    const dot = document.getElementById("status-dot");
-    if (dot) {
-      if (activeSrcType === "SYSTEM_LOG") {
-        dot.classList.remove("fallback");
-        dot.title = "Using live system log file";
-      } else {
-        dot.classList.add("fallback");
-        dot.title = `Active Source: ${activeSrcType}`;
-      }
-    }
-
-    // Analysis Summary Banner Card Update
-    const summaryCard = document.getElementById("analysis-summary-card");
-    if (summaryCard && (stats.total_events > 0 || stats.last_run)) {
-      summaryCard.style.display = "block";
-      const srcCodeEl = document.getElementById("summary-source-name");
-      if (srcCodeEl) {
-        srcCodeEl.innerHTML = `Active Log Source: <code>${escapeHtml(activeSrcName)}</code> (${escapeHtml(activeSrcType)})`;
-      }
-
-      const covPct = typeof stats.coverage_pct === "number" ? stats.coverage_pct : 100.0;
-      const isSupported = stats.is_supported_format !== false && covPct >= 98.0;
-
-      setText("sum-total-lines", (stats.total_lines_read || stats.total_events).toLocaleString());
-      setText("sum-parsed-events", (stats.total_events || 0).toLocaleString());
-      setText("sum-coverage-pct", `${covPct.toFixed(1)}%`);
-      setText("sum-unparsed-lines", (stats.unparsed_lines || 0).toLocaleString());
-      setText("sum-alerts-count", (stats.total_alerts || 0).toLocaleString());
-
-      const eventCounts = stats.event_type_counts || {};
-      const authFailures = (eventCounts.AUTH_FAILURE || 0) + (eventCounts.INVALID_USER || 0);
-      const authSuccesses = eventCounts.AUTH_SUCCESS || 0;
-      const invalidUsers = eventCounts.INVALID_USER || 0;
-      const sudoExecs = eventCounts.SUDO_EXEC || 0;
-
-      setText("sum-auth-failures", authFailures.toLocaleString());
-      setText("sum-auth-successes", authSuccesses.toLocaleString());
-      setText("sum-invalid-users", invalidUsers.toLocaleString());
-      setText("sum-sudo-execs", sudoExecs.toLocaleString());
-
-      const parseBadge = document.getElementById("summary-parse-badge");
-      if (parseBadge) {
-        if (!isSupported) {
-          parseBadge.textContent = `${covPct.toFixed(1)}% Coverage (Low Quality)`;
-          parseBadge.className = "badge badge-warning";
-        } else {
-          parseBadge.textContent = `${covPct.toFixed(1)}% Parsed (Verified)`;
-          parseBadge.className = "badge badge-success";
-        }
-      }
-
-      // Quality Warning Banner Toggle
-      const warnBox = document.getElementById("analysis-quality-warning");
-      const warnCovSpan = document.getElementById("warn-cov-pct");
-      if (warnBox) {
-        if (!isSupported) {
-          warnBox.style.display = "block";
-          if (warnCovSpan) warnCovSpan.textContent = `${covPct.toFixed(1)}%`;
-        } else {
-          warnBox.style.display = "none";
-        }
-      }
-    }
-
-    // Severity Bar Calculation
-    renderSeverityBar(stats.severity_counts || {}, stats.total_alerts || 0);
-
-    // Top Attacking IPs Table
-    renderTable("table-top-ips", stats.top_attacking_ips, [
-      { key: "src_ip", label: "Source IP", code: true },
-      { key: "count", label: "Failure Count" }
-    ]);
-
-    // Top Targeted Users Table
-    renderTable("table-top-users", stats.top_targeted_users, [
-      { key: "username", label: "Username", code: true },
-      { key: "count", label: "Failure Count" }
-    ]);
-
-    // Recent Alerts Feed
-    loadRecentAlertsPreview();
-
-  } catch (err) {
-    if (!silent) console.error("Failed loading stats:", err);
-  }
-}
-
-function renderSeverityBar(counts, total) {
-  if (!total || total === 0) {
-    setBarWidth("bar-critical", 0);
-    setBarWidth("bar-high", 0);
-    setBarWidth("bar-medium", 0);
-    setBarWidth("bar-low", 0);
-    return;
-  }
-
-  setBarWidth("bar-critical", ((counts.CRITICAL || 0) / total) * 100);
-  setBarWidth("bar-high", ((counts.HIGH || 0) / total) * 100);
-  setBarWidth("bar-medium", ((counts.MEDIUM || 0) / total) * 100);
-  setBarWidth("bar-low", ((counts.LOW || 0) / total) * 100);
-}
-
-async function loadRecentAlertsPreview() {
-  const container = document.getElementById("recent-alerts-feed");
-  if (!container) return;
-
-  try {
-    let url = "/api/alerts?limit=5";
-    if (activeRunId) {
-      url += `&run_id=${encodeURIComponent(activeRunId)}`;
-    }
-
-    const res = await fetch(url);
-    const json = await res.json();
-    if (!json.alerts || json.alerts.length === 0) {
-      container.innerHTML = `<p style="color: var(--text-muted); font-size: 13px; padding: 12px 0;">No security alerts detected. Run a LogSentinel threat scan to populate the dashboard.</p>`;
-      return;
-    }
-
-    activeAlertsCache = json.alerts;
-
-    container.innerHTML = json.alerts.map((alert, idx) => `
-      <div style="padding: 12px 0; border-bottom: 1px solid var(--border-subtle); display: flex; justify-content: space-between; align-items: center;">
-        <div>
-          <span class="badge badge-${alert.severity.toLowerCase()}">${escapeHtml(alert.severity)}</span>
-          <strong style="margin-left: 8px; font-size: 14px; color: var(--text-primary);">${escapeHtml(alert.rule_name)}</strong>
-          <p style="font-size: 12.5px; color: var(--text-secondary); margin-top: 4px;">${escapeHtml(alert.description)}</p>
-        </div>
-        <div style="text-align: right; flex-shrink: 0; margin-left: 16px;">
-          <div style="font-size: 11.5px; color: var(--text-muted); margin-bottom: 6px;">
-            ${new Date(alert.timestamp).toLocaleTimeString()}
-          </div>
-          <button class="btn btn-secondary btn-xs" onclick="openAlertModalByIndex(${idx})">Inspect</button>
-        </div>
-      </div>
-    `).join("");
-  } catch (err) {
-    console.error(err);
-  }
-}
-
-// ===================================================
-// Alerts Page Functions & Filter Listeners
-// ===================================================
-
-function initAlertsPageListeners() {
-  const sevFilter = document.getElementById("filter-severity");
-  const ruleFilter = document.getElementById("filter-rule");
-  const ipFilter = document.getElementById("filter-ip");
-
-  if (sevFilter) sevFilter.addEventListener("change", () => loadAlertsList());
-  if (ruleFilter) ruleFilter.addEventListener("change", () => loadAlertsList());
-  if (ipFilter) {
-    let timeout = null;
-    ipFilter.addEventListener("input", () => {
-      clearTimeout(timeout);
-      timeout = setTimeout(() => loadAlertsList(), 300);
-    });
-  }
-}
-
-async function loadAlertsList() {
-  const tbody = document.getElementById("tbody-alerts");
-  if (!tbody) return;
-
-  const sev = document.getElementById("filter-severity")?.value || "";
-  const rule = document.getElementById("filter-rule")?.value || "";
-  const ip = document.getElementById("filter-ip")?.value || "";
-
-  let url = "/api/alerts?limit=100";
-  if (activeRunId) url += `&run_id=${encodeURIComponent(activeRunId)}`;
-  if (sev) url += `&severity=${encodeURIComponent(sev)}`;
-  if (rule) url += `&rule_id=${encodeURIComponent(rule)}`;
-  if (ip) url += `&src_ip=${encodeURIComponent(ip)}`;
-
-  try {
-    const res = await fetch(url);
-    const json = await res.json();
-    if (!json.alerts || json.alerts.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="8" style="text-align: center; color: var(--text-muted); padding: 24px;">No security alerts match the selected criteria.</td></tr>`;
-      return;
-    }
-
-    activeAlertsCache = json.alerts;
-
-    tbody.innerHTML = json.alerts.map((a, idx) => `
-      <tr>
-        <td>#${a.id}</td>
-        <td style="font-size: 12px; color: var(--text-secondary);">${new Date(a.timestamp).toLocaleString()}</td>
-        <td><span class="badge badge-${a.severity.toLowerCase()}">${escapeHtml(a.severity)}</span></td>
-        <td><code>${escapeHtml(a.rule_id)}</code></td>
-        <td><strong style="color: var(--text-primary);">${escapeHtml(a.rule_name)}</strong></td>
-        <td><code>${escapeHtml(a.source_ip || 'N/A')}</code></td>
-        <td><code>${escapeHtml(a.target_user || 'N/A')}</code></td>
-        <td>
-          <button class="btn btn-secondary btn-xs" onclick="openAlertModalByIndex(${idx})">Inspect</button>
-        </td>
-      </tr>
-    `).join("");
-  } catch (err) {
-    console.error(err);
-  }
-}
-
-// ===================================================
-// Events Page Functions & Filter Listeners
-// ===================================================
-
-function initEventsPageListeners() {
-  const typeFilter = document.getElementById("filter-event-type");
-  const sourceFilter = document.getElementById("filter-source-type");
-  const searchInput = document.getElementById("input-search-events");
-
-  if (typeFilter) typeFilter.addEventListener("change", () => loadEventsList());
-  if (sourceFilter) sourceFilter.addEventListener("change", () => loadEventsList());
-  if (searchInput) {
-    let timeout = null;
-    searchInput.addEventListener("input", () => {
-      clearTimeout(timeout);
-      timeout = setTimeout(() => loadEventsList(), 300);
-    });
-  }
-}
-
-async function loadEventsList() {
-  const tbody = document.getElementById("tbody-events");
-  if (!tbody) return;
-
-  const type = document.getElementById("filter-event-type")?.value || "";
-  const source = document.getElementById("filter-source-type")?.value || "";
-  const search = document.getElementById("input-search-events")?.value || "";
-
-  let url = "/api/events?limit=100";
-  if (activeRunId) url += `&run_id=${encodeURIComponent(activeRunId)}`;
-  if (type) url += `&event_type=${encodeURIComponent(type)}`;
-  if (source) url += `&source_type=${encodeURIComponent(source)}`;
-  if (search) url += `&search=${encodeURIComponent(search)}`;
-
-  try {
-    const res = await fetch(url);
-    const json = await res.json();
-    if (!json.events || json.events.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="8" style="text-align: center; color: var(--text-muted); padding: 24px;">No security events found.</td></tr>`;
-      return;
-    }
-
-    tbody.innerHTML = json.events.map(ev => `
-      <tr>
-        <td>#${ev.id}</td>
-        <td style="font-size: 12px; color: var(--text-secondary);">${new Date(ev.timestamp).toLocaleString()}</td>
-        <td><span class="source-type-pill ${ev.source_type === 'SYSTEM_LOG' ? 'system' : ev.source_type === 'SAMPLE_LOG' ? 'sample' : ''}">${escapeHtml(ev.source_type || 'SAMPLE_LOG')}</span></td>
-        <td><code>${escapeHtml(ev.service || 'sshd')}</code></td>
-        <td><span class="badge" style="background: #eef2ff; color: #4f46e5; border: 1px solid #c7d2fe;">${escapeHtml(ev.event_type)}</span></td>
-        <td><code>${escapeHtml(ev.username || 'N/A')}</code></td>
-        <td><code>${escapeHtml(ev.src_ip || 'N/A')}</code></td>
-        <td><div class="raw-code">${escapeHtml(ev.raw_line)}</div></td>
-      </tr>
-    `).join("");
-  } catch (err) {
-    console.error(err);
-  }
-}
-
-// ===================================================
-// Modal Alert Inspector
-// ===================================================
-
-function openAlertModalByIndex(index) {
-  const alert = activeAlertsCache[index];
-  if (!alert) return;
-
-  const modal = document.getElementById("modal-alert-detail");
-  if (!modal) return;
-
-  setText("modal-rule-name", alert.rule_name);
-  setText("modal-rule-id", alert.rule_id);
-  setText("modal-timestamp", new Date(alert.timestamp).toLocaleString());
-  setText("modal-source-ip", alert.source_ip || "N/A");
-  setText("modal-target-user", alert.target_user || "N/A");
-  setText("modal-event-count", alert.event_count || 1);
-  setText("modal-description", alert.description);
-  setText("modal-recommendation", alert.recommendation || "Review security logs.");
-
-  const badge = document.getElementById("modal-severity-badge");
-  if (badge) {
-    badge.textContent = alert.severity;
-    badge.className = `badge badge-${alert.severity.toLowerCase()}`;
-  }
-
-  const evBox = document.getElementById("modal-evidence-json");
-  if (evBox) {
-    const jsonStr = alert.evidence ? JSON.stringify(alert.evidence, null, 2) : "{}";
-    evBox.querySelector("code").textContent = jsonStr;
-  }
-
-  modal.style.display = "flex";
-}
-
-// ===================================================
-// Utility Helpers
-// ===================================================
-
-function setText(id, val) {
-  const el = document.getElementById(id);
-  if (el) el.textContent = val;
-}
-
-function setBarWidth(id, pct) {
-  const el = document.getElementById(id);
-  if (el) el.style.width = `${pct}%`;
-}
-
-function renderTable(tableId, data, columns) {
-  const tbody = document.querySelector(`#${tableId} tbody`);
-  if (!tbody) return;
-
-  if (!data || data.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="${columns.length}" style="text-align: center; color: var(--text-muted); padding: 12px;">No data available</td></tr>`;
-    return;
-  }
-
-  tbody.innerHTML = data.map(row => `
-    <tr>
-      ${columns.map(col => {
-        const val = escapeHtml(String(row[col.key] ?? 'N/A'));
-        return col.code ? `<td><code>${val}</code></td>` : `<td>${val}</td>`;
-      }).join("")}
-    </tr>
-  `).join("");
-}
-
-function escapeHtml(str) {
-  if (str === null || str === undefined) return "";
-  return String(str).replace(/[&<>"']/g, m => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'
-  })[m]);
-}
-
-function showNotification(msg, type = "info") {
-  const toast = document.createElement("div");
-  toast.style.cssText = `
-    position: fixed; bottom: 20px; right: 20px; z-index: 99999;
-    padding: 12px 20px; border-radius: 10px; font-weight: 600; font-size: 13px;
-    color: #fff; background: ${type === 'error' ? '#ef4444' : type === 'success' ? '#10b981' : '#4f46e5'};
-    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.15); transition: all 0.3s ease;
-  `;
-  toast.textContent = msg;
-  document.body.appendChild(toast);
-  setTimeout(() => toast.remove(), 4000);
-}
+$('new').onclick=()=>{$('problem').textContent='';$('input').showModal();};
+$('try').onclick=()=>{$('scenario').value='mixed';analyze();};
+for(const el of document.querySelectorAll('[data-close]'))el.onclick=()=>el.closest('dialog').close();
+$('scenario').onchange=()=>{
+  $('upload').hidden=value('scenario')!=='upload';
+  $('analyze').elements.file.required=!$('upload').hidden;
+};
+$('analyze').onsubmit=e=>{e.preventDefault();analyze();};
+$('reset').onclick=async()=>{
+  if(!confirm('Delete all stored runs, events and alerts from this database?'))return;
+  try {await api('reset',{},{method:'POST'});clearFilters();await refresh();}catch(e){error(e);}
+};
+$('refresh').onclick=()=>refresh().catch(error);
+$('run').onchange=()=>{clearFilters();refresh().catch(error);};
+$('baseline').onchange=()=>refresh().catch(error);
+$('export').onclick=()=>{
+  const {total_events,total_alerts,severity_counts,event_type_counts,coverage_pct,ml}=stats;
+  const {model,windows,unusual,baseline_windows,threshold,state}=ml;
+  const payload={total_events,total_alerts,severity_counts,event_type_counts,coverage_pct,
+    behavior:{model,windows,unusual,baseline_windows,threshold,state}};
+  const a=node('a','');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));
+  a.download='logsentinel-summary.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+for(const el of document.querySelectorAll('.filters input,.filters select'))el.oninput=()=>{
+  clearTimeout(timer);offset=0;timer=setTimeout(()=>list().catch(error),160);
+};
+window.onhashchange=()=>{navigate();refresh().catch(error);};
+navigate();
+refresh().catch(error);
