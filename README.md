@@ -2,6 +2,10 @@
 
 Review Linux sign-ins in five-minute windows. See which behavior differs from a trusted run, inspect the log lines behind it, and check whether a detection rule also fired.
 
+**[Try the interactive demo →](https://parthkotadiya36.github.io/LogSentinel/)** · No installation or sign-in needed.
+
+Choose one of five synthetic scenarios. Select the first window in Mixed activity to inspect 16 failed logins, or switch to Normal sign-ins to compare. The demo uses precomputed model results and never requests your logs.
+
 [How the model works](MODEL.md) · [Sample logs](samples/) · [Report a problem](https://github.com/parthkotadiya36/LogSentinel/issues)
 
 ![LogSentinel showing 29 sample events, five rule alerts and three unusual windows](overview.png)
@@ -54,3 +58,8 @@ LOGSENTINEL_BROWSER=1 python -m pytest -q tests/test_browser.py
 ~~~
 
 Contributions with redacted or synthetic parsing examples are welcome. Include the expected event category, the observed category and a regression test.
+
+
+## Public demo
+
+GitHub Pages rebuilds the demo from `main`. Run `python build_demo.py` after installing the dependencies to generate `_site/`. Open `_site/index.html` in a browser. The build analyzes the five samples in a temporary database and packages only the dashboard and sample results. Search, filters and exports run in the browser. Use the local Flask application for your own logs.
