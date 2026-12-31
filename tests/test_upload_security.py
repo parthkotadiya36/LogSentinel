@@ -6,13 +6,15 @@ and secure storage of user-provided log files.
 
 import io
 import pytest
-from pathlib import Path
+import dashboard.app as dashboard
+from db import DatabaseManager
 from dashboard.app import app
 from config import UPLOAD_DIR, MAX_UPLOAD_SIZE_BYTES, ALLOWED_UPLOAD_EXTENSIONS
 
 
 @pytest.fixture
-def client():
+def client(tmp_path, monkeypatch):
+    monkeypatch.setattr(dashboard, "db", DatabaseManager(tmp_path / "test.db"))
     app.config["TESTING"] = True
     with app.test_client() as client:
         yield client
@@ -64,19 +66,16 @@ def test_upload_oversized_file(client):
 
 
 def test_upload_path_traversal_sanitization(client):
+    before = set(UPLOAD_DIR.glob("*_traversal.log"))
     data = {"file": (io.BytesIO(b"May 12 10:00:00 server sshd[123]: Failed password for root from 1.2.3.4 port 22 ssh2"), "../../traversal.log")}
     response = client.post("/api/analyze-upload", data=data, content_type="multipart/form-data")
     assert response.status_code == 200
     json_data = response.get_json()
     assert json_data["status"] == "success"
 
-    # Confirm path traversal was neutralized (file saved safely inside UPLOAD_DIR with sanitized name)
-    saved_files = list(UPLOAD_DIR.glob("*_traversal.log"))
-    assert len(saved_files) > 0
-    for sf in saved_files:
-        assert sf.parent == UPLOAD_DIR.resolve()
-        sf.unlink(missing_ok=True)
-
+    # The sanitized label is metadata only. No upload file should survive.
+    assert json_data["metrics"]["log_source"] == "traversal.log"
+    assert set(UPLOAD_DIR.glob("*_traversal.log")) == before
 
 
 def test_upload_valid_log_analysis(client):
