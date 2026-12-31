@@ -8,18 +8,22 @@
 <script defer src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
 </head>
 <body>
-<header><div class="wrap row">
-<a class="brand" href="#dashboard"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#b3f4cb"/><path d="M5 19h7l3-10 5 18 3-12 2 4h6" stroke="#112d38" stroke-width="2.6" stroke-linejoin="round" fill="none"/></svg>LogSentinel</a>
-<nav aria-label="Workspace"><a href="#dashboard">Overview</a><a href="#alerts">Alerts</a><a href="#events">Events</a></nav>
-<button id="new" class="mint">＋ New analysis</button>
-</div></header>
-<main class="wrap">
-<div class="row heading"><div><small>AUTHENTICATION &nbsp; / &nbsp; LINUX</small><h1 id="title">Activity overview</h1></div>
-<div class="row tools"><label>Analysis run<select id="run"><option value="">Latest</option></select></label>
-<button id="refresh">Refresh</button><button id="export" disabled>Save summary</button></div></div>
+<a class="skip" href="#content">Skip to content</a>
+<header>
+  <a class="brand" href="#dashboard"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6l9-4 9 4v6q0 6-9 10-9-4-9-10z M6 12h3l2-4 2 8 2-4h3"/></svg>LogSentinel</a>
+  <button id="new" class="mint"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>New analysis</button>
+  <small>WORKSPACE</small><nav aria-label="Workspace"><a href="#dashboard"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h7v10H3z M14 3h7v6h-7z M3 17h7v4H3z M14 13h7v8h-7z"/></svg>Overview</a><a href="#alerts"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4Q12 1 14 4L22 18Q23 21 20 21H4Q1 21 2 18Z M12 9v5 M12 17v.1"/></svg>Alerts</a><a href="#events"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5h13M8 12h13M8 19h13M3 5h.5M3 12h.5M3 19h.5"/></svg>Events</a></nav>
+  <aside><b><i></i>Local workspace</b><p>Linux authentication logs</p><button id="reset">Clear history</button></aside>
+</header>
+<main class="wrap" id="content">
+<div class="row tools">
+<label>Analysis run<select id="run"><option value="">Latest</option></select></label>
+<div class="actions"><button id="refresh" title="Refresh analysis" aria-label="Refresh analysis"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5v6h-6 M4 19v-6h6 M19 10a7 7 0 0 0-13-3 M5 14a7 7 0 0 0 13 3"/></svg></button>
+<button id="export" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M4 15v5h16v-5"/></svg>Save summary</button></div></div>
+<div class="heading"><h1 id="title">Activity overview</h1><p id="subtitle"></p></div>
 <p id="notice" role="status" aria-live="polite"></p>
 {% block content %}{% endblock %}
-<footer class="row"><span>Local workspace · Parsed events and raw lines are stored in SQLite.</span><button id="reset">Clear history</button></footer>
+<footer class="row"><span>Local workspace · Parsed events and raw lines are stored in SQLite.</span></footer>
 </main>
 <dialog id="input" aria-labelledby="input-title">
 <div class="row"><h2 id="input-title">New analysis</h2><button data-close aria-label="Close">×</button></div>
