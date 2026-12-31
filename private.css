@@ -1,0 +1,31 @@
+:root{color-scheme:dark;--lime:#c3f37d;--line:#323942;--muted:#b5c0ce}
+*{box-sizing:border-box}
+body{background:#101318;color:#f4f6f9;font:15px/1.55 system-ui,sans-serif;margin:0}
+main,header{width:min(94%,940px);margin:auto}
+header,.actions,.score{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid var(--line);padding:22px 0;margin-bottom:42px;font-weight:650}
+a,small,header span{color:var(--lime);text-decoration:none}
+header span,small{font-size:12px;letter-spacing:.08em}
+h1{font-size:clamp(29px,5vw,43px);letter-spacing:-.045em;margin:2px 0}
+h2{letter-spacing:-.025em;margin:24px 0 0}
+p{color:var(--muted);margin:.35em 0;max-width:82ch}
+.panel,#numbers>div,.result{padding:22px;margin:16px 0;background:#191e25;border:1px solid var(--line);border-radius:16px;overflow-wrap:anywhere}
+.fields,#numbers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+#numbers{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+#numbers b{display:block;color:white;font-size:26px}
+label,summary,button{font-weight:650}
+label span,#numbers>div,#page{color:var(--muted);font-weight:450;font-size:13px}
+input{display:block;width:100%;margin:12px 0 5px;background:#11161c;padding:10px;border:1px dashed #536070;border-radius:9px;font:13px system-ui}
+button,::file-selector-button{background:#262e39;border:1px solid #45505b;padding:10px 14px;color:white;border-radius:9px;cursor:pointer;margin-right:6px}
+#analyze{background:var(--lime);color:#13200b;border:none;min-height:42px}
+.actions{justify-content:flex-start;margin:20px 0 4px}
+button:disabled{opacity:.5;cursor:default}
+summary{cursor:pointer}
+:focus-visible{outline:3px solid #8cdafa;outline-offset:3px}
+#status:not(:empty){margin-top:16px;color:#ffcd89}
+.score b{color:var(--lime);font-variant-numeric:tabular-nums}
+.flag .score b{color:#ffbc68}
+.result{padding:16px 20px;margin:10px 0}
+.result summary{font-size:13px;color:#9fd5ff}
+main{padding-bottom:40px}
+@media(max-width:640px){.fields{grid-template-columns:1fr}.panel{padding:16px}#numbers>div{padding:10px;font-size:12px}#numbers b{font-size:21px}header{margin-bottom:24px}.actions{gap:6px}}

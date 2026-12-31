@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Private analysis · LogSentinel</title>
+<link rel="stylesheet" href="./private.css">
+<script src="./private.js" defer></script>
+</head>
+<body>
+<header><a href="./">← LogSentinel</a><span>● &nbsp; Browser only</span></header>
+<main>
+<small>PRIVATE ANALYSIS</small>
+<h1>Review your sign-ins</h1>
+<p>Choose a Linux authentication log. Your browser reads and scores it in memory. No file upload to a server, analytics or saved history.</p>
+<section class="panel">
+<div class="fields">
+<label>Activity to review<input type="file" id="target" autocomplete="off"><span>UTF-8 auth.log or secure · up to 5 MiB</span></label>
+<label>Trusted baseline <span>Optional</span><input type="file" id="reference" autocomplete="off"><span>Use a separate period of known normal behavior.</span></label>
+</div>
+<div class="actions"><button id="analyze">Analyze privately →</button><button id="clear">Clear data</button></div>
+<p id="status" role="status"></p>
+</section>
+<section id="report" hidden>
+<div id="numbers"></div>
+<h2 id="headline"></h2><p id="caption"></p>
+<div id="ranked"></div>
+<div class="actions"><button id="prev">← Previous</button><span id="page"></span><button id="next">Next →</button></div>
+</section>
+<details class="panel"><summary>What does the model measure?</summary>
+<p>We group SSH and sudo activity by host and source in five-minute UTC windows. For each window we count failed logins, invalid users, successful logins, sudo failures, sudo commands and distinct accounts.</p>
+<p>After log₂(1 + count) scaling, the nearest-neighbor model measures distance to the closest baseline pattern. A distance of 1.75 or more flags unfamiliar activity for review. It does not prove a compromise or estimate an attack probability.</p>
+<p>The built-in example has only three windows. A trusted log from the same environment is more useful. This page runs the novelty model only. The local Python application also provides rule alerts and broader parsing.</p>
+</details>
+<details class="panel"><summary>Formats and privacy</summary>
+<p>Use syslog lines with timestamp, host, service and message. Supported events include SSH accepted, failed password and invalid user messages, PAM authentication failures and sudo commands or failures. Other lines are excluded. ISO offsets are converted to UTC. Timestamps without a year use the current UTC year. Split files spanning New Year before analysis.</p>
+<p>Each file can have up to 50,000 lines and 8,192 characters per line. The site host receives ordinary page requests. File contents and names are processed on this device. Close the tab or use Clear data when finished. Source addresses and hostnames appear in results. Avoid sharing screenshots of private data.</p>
+</details>
+</main></body></html>

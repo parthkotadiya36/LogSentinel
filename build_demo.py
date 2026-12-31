@@ -1,4 +1,4 @@
-"""Render only the five tracked synthetic samples for the public Pages site."""
+"""Build the sample dashboard and private client-side analyzer for Pages."""
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -71,6 +71,14 @@ def build():
 
     output = ROOT / "_site"
     output.mkdir(exist_ok=True)
+    from novelty import demo_reference, FEATURES, MAX_PROTOTYPES, THRESHOLD
+    settings = dict(normal=[w.counts for w in demo_reference()], features=FEATURES,
+                    maximum=MAX_PROTOTYPES, threshold=THRESHOLD)
+    for name in ("private.html", "private.css", "private.js"):
+        content = (ROOT / name).read_text()
+        if name.endswith(".js"):
+            content = content.replace("/*MODEL*/null", json.dumps(settings))
+        (output / name).write_text(content)
     static = ROOT / "dashboard/static"
     js = (static / "js/dashboard.js").read_text()
     js = replace_section(js, "async function api(", "function error(")
@@ -92,17 +100,17 @@ def build():
     html = replace_section(html, '<dialog id="input"', '<dialog id="inspector"')
     html = replace_section(html, '<div id="empty"', '<div id="overview"', '<div id="empty" hidden></div>')
     html = replace_section(html, "<footer", "</main>",
-                           f'<footer>Scores are precomputed on sample logs. <a href="{repo}#try-it-locally">'
-                           'Analyze your own logs locally →</a></footer>')
+                           f'<footer>Sample scores are precomputed. <a href="{repo}#try-it-locally">'
+                           'Get the full Python app →</a></footer>')
     html = replace_section(html, '<label>Source<select id="origin">', '</select>',
                            '<label hidden>Source<select id="origin"><option value="">Sample logs</option>')
     html = html.replace("Analysis run", "Demo scenario").replace("Security Overview Dashboard", "Interactive demo")
     html = html.replace('<div class="row tools">', '''
-<div class="tour"><strong>Interactive demo</strong> Synthetic logs only. Choose a scenario, then select a time window to see its log lines.</div>
+<div class="tour"><a class="mint project" href="./private.html">Analyze my log →</a><span>Private, in-browser ML. The dashboard below uses synthetic samples.</span></div>
 <div class="row tools">''')
     html = html.replace("</head>", """<style>
 .project {text-align:center;padding:11px;border-radius:10px;font-size:14px}
-.tour {background:#202b24;padding:12px 16px;border-radius:12px;color:#d0d9d4;font-size:14px;margin-bottom:12px}
+.tour {display:flex;align-items:center;gap:14px;flex-wrap:wrap;background:#202b24;padding:12px 16px;border-radius:12px;color:#d0d9d4;font-size:14px;margin-bottom:12px}
 .tour strong {color:var(--accent);margin-right:10px}
 .filters:has(#origin) {grid-template-columns:2fr 1fr}
 @media(max-width:720px){.project{font-size:12px;padding:9px}.filters:has(#origin){grid-template-columns:1fr}}
