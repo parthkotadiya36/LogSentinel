@@ -74,7 +74,7 @@ function bars(id,pairs,denominator,colors=false) {
     const fill=node('i','',colors?name:'');
     fill.style.width=100*n/Math.max(denominator,1)+'%';
     track.append(fill);
-    row.append(node('span',String(name).toLowerCase().replaceAll('_',' ')),track,node('b',n));
+    row.append(node('span',colors || id==='mix' ? String(name).toLowerCase().replaceAll('_',' ') : name),track,node('b',n));
     box.append(row);
   }
   if(!pairs.length) box.append(node('p','No matching events.'));
@@ -98,18 +98,41 @@ function overview(s,alerts) {
   ]) {
     const card=node('div','');
     card.append(node('span',label),node('strong',n),node('span',caption));
+    const glyph=node('span','','metric-icon');
+    const path=[
+      'M3 4h18v6H3z M3 14h18v6H3z M7 7h1 M7 17h1',
+      'M3 18h18l-2-4V9a7 7 0 0 0-14 0v5z M10 21h4',
+      'M2 12h5l3-9 4 18 3-9h5',
+      'M5 12l5 5 9-10 M22 12a10 10 0 1 1-5-8'
+    ][$('cards').childElementCount];
+    const ns='http://www.w3.org/2000/svg';
+    const icon=document.createElementNS(ns,'svg'), line=document.createElementNS(ns,'path');
+    icon.setAttribute('viewBox','0 0 24 24');
+    line.setAttribute('d',path);
+    icon.append(line);glyph.append(icon);card.append(glyph);
     $('cards').append(card);
   }
+  let edge=0;
+  const segments=['CRITICAL','HIGH','MEDIUM','LOW'].map((key,i)=>{
+    const previous=edge;
+    edge+=360*(s.severity_counts[key]||0)/Math.max(1,s.total_alerts);
+    return ['#ff7777','#ffbc68','#b49cff','#74cee9'][i]+' '+previous+'deg '+edge+'deg';
+  });
+  $('ring').style.background=s.total_alerts?'conic-gradient('+segments.join(',')+')':'var(--line)';
+  $('ring-count').textContent=s.total_alerts;
   $('signal').textContent=!ready?'No comparison available':ml.unusual?
     ml.unusual+' unusual '+(ml.unusual===1?'window':'windows')+' to review':'Activity near the baseline';
   $('context').textContent=ready?
-    'Top five-minute windows by distance. '+ml.baseline_windows+' reference windows · threshold '+ml.threshold+'. Select a row to see its events.':
+    'Ranked by distance from '+ml.baseline_windows+' reference windows. Review threshold '+ml.threshold+'.':
     ml.state==='invalid_baseline'?'Choose a different run with authentication activity.':'No supported authentication windows in this run.';
-  if (!value('baseline') && ready) $('context').textContent+=' Small demo baseline. Choose a reviewed run for real logs.';
+  if (!value('baseline') && ready) $('context').textContent+=' Demo baseline only. Use a trusted run for real logs.';
   $('windows').replaceChildren();
   for(const w of ml.top) {
     const row=button('',()=>filterEvents(w),'window');
-    row.append(node('b',w.distance.toFixed(2)+(w.unusual?' ↑':'')),node('strong',w.source+' · '+w.host),
+    row.dataset.unusual=String(w.unusual);
+    const score=node('b',w.distance.toFixed(2));
+    score.title='Distance from the nearest reference pattern';
+    row.append(score,node('strong',w.source+' · '+w.host),
       node('span',w.start.replace('T',' ')+' · '+w.events+' events'),node('span',w.reasons.join(' • ')));
     $('windows').append(row);
   }
@@ -193,6 +216,11 @@ function navigate() {
     else a.removeAttribute('aria-current');
   }
   $('title').textContent=titles[active];
+  $('subtitle').textContent={
+    dashboard:'Review authentication patterns and rule alerts for this run.',
+    alerts:'Filter detections and inspect the evidence behind each rule.',
+    events:'Search the original log lines for the selected analysis.'
+  }[active];
   window.scrollTo(0,0);
 }
 async function analyze() {
@@ -250,6 +278,9 @@ $('export').onclick=()=>{
 };
 for(const el of document.querySelectorAll('.filters input,.filters select'))el.oninput=()=>{
   clearTimeout(timer);offset=0;timer=setTimeout(()=>list().catch(error),160);
+};
+document.querySelector('.skip').onclick=e=>{
+  e.preventDefault();$('content').tabIndex=-1;$('content').focus();
 };
 window.onhashchange=()=>{navigate();refresh().catch(error);};
 navigate();

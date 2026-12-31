@@ -1,21 +1,24 @@
 {% extends "base.html" %}
 {% block content %}
 <section id="dashboard">
-<div id="empty" hidden><div class="hero"><small>GET STARTED</small><h2>Explore your first login timeline</h2>
+<div id="empty" hidden><div class="hero welcome">
+<svg viewBox="0 0 360 220" aria-hidden="true"><g fill="none" stroke="currentColor">
+<circle cx="180" cy="110" r="96"/><circle cx="180" cy="110" r="69"/><circle cx="180" cy="110" r="42"/>
+<path d="M0 110h360M180 0v220" stroke-dasharray="3 7"/><path d="M10 110h75l16-29 19 54 15-25h24l18-63 21 122 20-59h20l9-21 14 21h91" stroke-width="3" stroke="#c2ef72"/></g></svg><small>GET STARTED</small><h2>Explore your first login timeline</h2>
 <p>Compare unusual behavior with the alerts raised by detection rules. No system access required for samples.</p>
 <button class="mint" id="try">Try mixed activity →</button></div></div>
 <div id="overview" hidden>
 <div id="cards"></div>
 <div class="grid">
 <section class="hero">
-<div class="row"><small>BEHAVIOR ANALYSIS</small><span class="chip">Nearest neighbor</span></div>
+<div class="row"><small>BEHAVIOR ANALYSIS</small><span class="chip">5 min windows</span></div>
 <h2 id="signal"></h2><p id="context"></p>
-<label>Trusted baseline<select id="baseline"><option value="">Built-in normal activity</option></select></label>
-<div id="windows"></div>
+<label>Compare against<select id="baseline"><option value="">Built-in normal activity</option></select></label>
+<div id="windows" aria-label="Ranked windows"></div>
 <details><summary>How to read distance</summary><p>Distance measures how far a window is from reference behavior. A larger value means a less familiar pattern. It is not the probability of an attack. Only use a baseline you trust.</p></details>
 </section>
 <div class="stack">
-<section class="panel"><div class="row"><h2>Alert severity</h2><a href="#alerts">View alerts →</a></div><div id="severity"></div></section>
+<section class="panel"><div class="row"><h2>Alert severity</h2><a href="#alerts">View alerts →</a></div><div class="severity-summary"><div id="ring" aria-hidden="true"><strong id="ring-count"></strong></div><div id="severity"></div></div></section>
 <section class="panel"><div class="row"><h2>Activity mix</h2><a href="#events">All events →</a></div><div id="mix"></div></section>
 </div>
 </div>
