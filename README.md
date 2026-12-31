@@ -2,13 +2,19 @@
 
 Review Linux sign-ins in five-minute windows. See which behavior differs from a trusted run, inspect the log lines behind it, and check whether a detection rule also fired.
 
-**[Try the interactive demo →](https://parthkotadiya36.github.io/LogSentinel/)** · No installation or sign-in needed.
+**[Analyze your log privately](https://parthkotadiya36.github.io/LogSentinel/private.html)** · **[Try the interactive demo →](https://parthkotadiya36.github.io/LogSentinel/)** · No installation or sign-in needed.
 
-Choose one of five synthetic scenarios. Select the first window in Mixed activity to inspect 16 failed logins, or switch to Normal sign-ins to compare. The demo uses precomputed model results and never requests your logs.
+Choose one of five synthetic scenarios. Select the first window in Mixed activity to inspect 16 failed logins, or switch to Normal sign-ins to compare. Sample scenarios use precomputed results. **Analyze my log** runs nearest-neighbor inference on your own data inside the browser.
 
 [How the model works](MODEL.md) · [Sample logs](samples/) · [Report a problem](https://github.com/parthkotadiya36/LogSentinel/issues)
 
 ![LogSentinel showing 29 sample events, five rule alerts and three unusual windows](overview.png)
+
+## Private browser analysis
+
+Choose a UTF-8 Linux authentication log and optionally a separate trusted baseline. Files stay in the tab. The page uses no telemetry, storage or network API and displays counts and source line numbers instead of raw lines. Hostnames and source addresses appear on screen. Clear data or close the tab when finished. The host still sees ordinary page requests.
+
+The browser recognizes common SSH, PAM and sudo authentication patterns. Check excluded line counts before interpreting a result. It uses the same six features, log scaling, prototype cap and threshold as the Python model. A distance is not an attack probability. Each file is limited to 5 MiB, 50,000 lines and 8,192 characters per line.
 
 ## Try it locally
 
@@ -62,4 +68,6 @@ Contributions with redacted or synthetic parsing examples are welcome. Include t
 
 ## Public demo
 
-GitHub Pages rebuilds the demo from `main`. Run `python build_demo.py` after installing the dependencies to generate `_site/`. Open `_site/index.html` in a browser. The build analyzes the five samples in a temporary database and packages only the dashboard and sample results. Search, filters and exports run in the browser. Use the local Flask application for your own logs.
+GitHub Pages rebuilds the demo from `main`. Run `python build_demo.py` after installing the dependencies to generate `_site/`. Open `_site/index.html` in a browser. The build analyzes the five samples in a temporary database and packages only the dashboard and sample results. Search, filters and exports run in the browser. Choose private analysis for browser inference or the local Flask application for full rule alerts and saved runs.
+
+To verify browser scoring against Python and check for network requests during analysis, install Playwright and its Chromium browser, build the site, then run `python check_private.py`.
