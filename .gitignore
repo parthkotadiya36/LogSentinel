@@ -41,3 +41,6 @@ uploads/
 my_pc_linux_logs*.log
 Linux_2k.log
 OpenSSH_2k.log
+
+# Static sample dashboard
+_site/
