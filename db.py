@@ -7,6 +7,8 @@ and dashboard query statistics with run isolation and per-line traceability.
 
 import json
 import sqlite3
+from contextlib import contextmanager, nullcontext
+from copy import copy
 import hashlib
 import logging
 from pathlib import Path
@@ -53,6 +55,28 @@ class DatabaseManager:
         if not self._is_memory:
             self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.init_db()
+
+    @contextmanager
+    def analysis_transaction(self):
+        """A request-local handle. Commit events, alerts and metrics together."""
+        with self.get_connection() as conn:
+            writer = copy(self)
+            writer._analysis_connection = conn
+            yield writer
+
+    def _write(self):
+        conn = getattr(self, "_analysis_connection", None)
+        return nullcontext(conn) if conn is not None else self.get_connection()
+
+    def recent_runs(self, limit=30):
+        with self.get_connection() as conn:
+            rows = conn.execute("""
+                SELECT run_id, source_name, source_type, run_timestamp,
+                       total_events_parsed, total_alerts_generated
+                FROM system_metrics WHERE run_id IS NOT NULL
+                ORDER BY id DESC LIMIT ?
+            """, (limit,))
+            return [dict(row) for row in rows]
 
     def get_connection(self) -> sqlite3.Connection:
         """Returns a database connection with Row factory enabled."""
@@ -137,6 +161,7 @@ class DatabaseManager:
             # Perform Safe Migrations if adding columns to existing database
             self._apply_migrations(cursor)
 
+            cursor.execute("CREATE INDEX IF NOT EXISTS idx_metrics_run ON system_metrics(run_id);")
             # Indexes for performance and query optimization
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_events_ts ON events(timestamp);")
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_events_type ON events(event_type);")
@@ -266,10 +291,9 @@ class DatabaseManager:
             for ev in events
         ]
 
-        with self.get_connection() as conn:
+        with self._write() as conn:
             cursor = conn.cursor()
             cursor.executemany(query, records)
-            conn.commit()
             return cursor.rowcount
 
     def insert_alert(
@@ -309,7 +333,7 @@ class DatabaseManager:
 
         evidence_str = json.dumps(evidence) if evidence else None
 
-        with self.get_connection() as conn:
+        with self._write() as conn:
             cursor = conn.cursor()
 
             # Check if alert already exists for deduplication
@@ -341,7 +365,6 @@ class DatabaseManager:
                     run_id,
                 ),
             )
-            conn.commit()
             return cursor.lastrowid
 
     def record_metrics(
@@ -370,7 +393,7 @@ class DatabaseManager:
             )
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
         """
-        with self.get_connection() as conn:
+        with self._write() as conn:
             cursor = conn.cursor()
             cursor.execute(
                 query,
@@ -388,7 +411,6 @@ class DatabaseManager:
                     run_id,
                 ),
             )
-            conn.commit()
             return cursor.lastrowid
 
     def get_events(
@@ -400,6 +422,7 @@ class DatabaseManager:
         src_ip: Optional[str] = None,
         search: Optional[str] = None,
         run_id: Optional[str] = None,
+        window: Optional[tuple] = None,
     ) -> List[Dict[str, Any]]:
         """Retrieves raw events with optional filtering."""
         query = "SELECT * FROM events"
@@ -422,6 +445,16 @@ class DatabaseManager:
             conditions.append("src_ip = ?")
             params.append(src_ip)
 
+        if window:
+            start, end, host, source, kinds = window
+            conditions.extend([
+                "timestamp >= ? AND timestamp < ?",
+                "COALESCE(NULLIF(hostname,''), 'unknown') = ?",
+                "COALESCE(NULLIF(src_ip,''), 'local') = ?",
+                "event_type IN (" + ",".join("?" for _ in kinds) + ")",
+            ])
+            params.extend([start, end, host, source, *kinds])
+
         if search:
             conditions.append("(raw_line LIKE ? OR username LIKE ? OR src_ip LIKE ?)")
             term = f"%{search}%"
@@ -430,7 +463,7 @@ class DatabaseManager:
         if conditions:
             query += " WHERE " + " AND ".join(conditions)
 
-        query += " ORDER BY timestamp DESC LIMIT ? OFFSET ?;"
+        query += " ORDER BY timestamp DESC, id DESC LIMIT ? OFFSET ?;"
         params.extend([limit, offset])
 
         with self.get_connection() as conn:
@@ -471,7 +504,7 @@ class DatabaseManager:
         if conditions:
             query += " WHERE " + " AND ".join(conditions)
 
-        query += " ORDER BY timestamp DESC LIMIT ? OFFSET ?;"
+        query += " ORDER BY timestamp DESC, id DESC LIMIT ? OFFSET ?;"
         params.extend([limit, offset])
 
         with self.get_connection() as conn:
@@ -497,7 +530,7 @@ class DatabaseManager:
 
             # Determine run_id if not explicitly provided (default to latest run if metrics exist)
             if not run_id:
-                cursor.execute("SELECT run_id FROM system_metrics ORDER BY run_timestamp DESC LIMIT 1;")
+                cursor.execute("SELECT run_id FROM system_metrics ORDER BY id DESC LIMIT 1;")
                 row = cursor.fetchone()
                 if row and row["run_id"]:
                     run_id = row["run_id"]
@@ -584,7 +617,7 @@ class DatabaseManager:
             top_targeted_users = [dict(row) for row in cursor.fetchall()]
 
             # Metrics for this run or last run
-            metrics_where = " WHERE run_id = ?" if run_id else " ORDER BY run_timestamp DESC LIMIT 1"
+            metrics_where = " WHERE run_id = ?" if run_id else " ORDER BY id DESC LIMIT 1"
             cursor.execute(f"SELECT * FROM system_metrics{metrics_where};", [run_id] if run_id else [])
             last_run_row = cursor.fetchone()
             last_run = dict(last_run_row) if last_run_row else None

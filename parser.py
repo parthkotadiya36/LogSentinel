@@ -7,7 +7,7 @@ Supports modular, format-aware sub-parsers with high-accuracy Linux log recognit
 import re
 import logging
 from dataclasses import dataclass, asdict
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional, List, Dict, Any, Tuple
 
 from config import (
@@ -75,6 +75,13 @@ class BaseSubParser:
         raise NotImplementedError
 
 
+def _port(value):
+    if not value or len(value) > 5:
+        return None
+    number = int(value)
+    return number if 0 <= number <= 65535 else None
+
+
 class OpenSSHSubParser(BaseSubParser):
     """Sub-parser for OpenSSH server logs."""
 
@@ -99,14 +106,14 @@ class OpenSSHSubParser(BaseSubParser):
         m = self.ACCEPTED_REGEX.search(message)
         if m:
             g = m.groupdict()
-            return (EVENT_AUTH_SUCCESS, g.get("user"), g.get("ip"), int(g.get("port")))
+            return (EVENT_AUTH_SUCCESS, g.get("user"), g.get("ip"), _port(g.get("port")))
 
         # Check Failed
         m = self.FAILED_REGEX.search(message)
         if m:
             g = m.groupdict()
             ev_type = EVENT_INVALID_USER if g.get("invalid") else EVENT_AUTH_FAILURE
-            return (ev_type, g.get("user"), g.get("ip"), int(g.get("port")))
+            return (ev_type, g.get("user"), g.get("ip"), _port(g.get("port")))
 
         # Check Explicit Invalid User
         m = self.INVALID_USER_REGEX.search(message)
@@ -122,7 +129,7 @@ class OpenSSHSubParser(BaseSubParser):
             ip = ip_val if IPV4_REGEX.match(ip_val) else None
             user_val = g.get("user", "")
             user = user_val.strip() if user_val else None
-            port = int(g.get("port")) if g.get("port") else None
+            port = _port(g.get("port")) if g.get("port") else None
             return (EVENT_SESSION_CLOSE, user, ip, port)
 
         return None
@@ -320,7 +327,11 @@ class LogParser:
         # 2. ISO-8601: "2026-08-23T10:15:30.123456+00:00" or "Z"
         try:
             iso_str = ts_str.replace("Z", "+00:00")
-            return datetime.fromisoformat(iso_str)
+            parsed = datetime.fromisoformat(iso_str)
+            # Keep mixed timestamp formats sortable. Bare syslog times are assumed UTC.
+            if parsed.tzinfo is not None:
+                return parsed.astimezone(timezone.utc).replace(tzinfo=None)
+            return parsed
         except ValueError:
             pass
 

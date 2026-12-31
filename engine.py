@@ -8,7 +8,7 @@ import json
 import logging
 from datetime import datetime, timedelta
 from typing import List, Dict, Any, Optional
-from collections import defaultdict
+from collections import Counter, defaultdict, deque
 
 from config import (
     RULE_CONFIGS,
@@ -26,6 +26,14 @@ from parser import ParsedEvent
 from db import DatabaseManager
 
 logger = logging.getLogger("LogSentinel.Engine")
+
+
+def _window(events, start, duration):
+    """Walk only as far as the end of this chronologically sorted window."""
+    end = start + 1
+    while end < len(events) and events[end].timestamp - events[start].timestamp <= duration:
+        end += 1
+    return events[start:end]
 
 
 class DetectionEngine:
@@ -113,9 +121,7 @@ class DetectionEngine:
             n = len(fail_events)
             i = 0
             while i < n:
-                window_events = [
-                    e for e in fail_events[i:] if e.timestamp - fail_events[i].timestamp <= window
-                ]
+                window_events = _window(fail_events, i, window)
                 count = len(window_events)
                 if count >= config["failure_threshold"]:
                     severity = (
@@ -167,22 +173,21 @@ class DetectionEngine:
         window = timedelta(minutes=config["window_minutes"])
         alerts = []
 
-        # Find all successful logins
-        success_events = [e for e in events if e.event_type == EVENT_AUTH_SUCCESS]
-
-        for success in success_events:
-            # Find preceding failures from same IP AND same user within sliding window
-            preceding_failures = [
-                e
-                for e in events
-                if e.event_type in (EVENT_AUTH_FAILURE, EVENT_INVALID_USER)
-                and e.timestamp <= success.timestamp
-                and (success.timestamp - e.timestamp) <= window
-                and success.src_ip is not None
-                and e.src_ip == success.src_ip
-                and success.username is not None
-                and e.username == success.username
-            ]
+        # A successful login ends its preceding streak. Keep only the matching
+        # host, source and user, without rescanning the full input per success.
+        failures = defaultdict(deque)
+        for success in events:
+            if not success.src_ip or not success.username:
+                continue
+            key = (success.hostname, success.src_ip, success.username)
+            if success.event_type in (EVENT_AUTH_FAILURE, EVENT_INVALID_USER):
+                failures[key].append(success)
+                continue
+            if success.event_type != EVENT_AUTH_SUCCESS:
+                continue
+            preceding_failures = failures.pop(key, deque())
+            while preceding_failures and success.timestamp - preceding_failures[0].timestamp > window:
+                preceding_failures.popleft()
 
             if len(preceding_failures) >= config["prior_failures_threshold"]:
                 failure_timestamps = [f.timestamp.isoformat() for f in preceding_failures]
@@ -233,13 +238,17 @@ class DetectionEngine:
 
         for ip, fail_events in ip_failures.items():
             n = len(fail_events)
-            i = 0
+            i = end = 0
+            # Count names incrementally. A burst from a single account should
+            # not trigger a quadratic scan of all remaining events.
+            names = Counter()
             while i < n:
-                window_events = [
-                    e for e in fail_events[i:] if e.timestamp - fail_events[i].timestamp <= window
-                ]
-                distinct_users = sorted(list(set(e.username for e in window_events if e.username)))
-                if len(distinct_users) >= config["target_users_threshold"]:
+                while end < n and fail_events[end].timestamp - fail_events[i].timestamp <= window:
+                    names[fail_events[end].username] += 1
+                    end += 1
+                if len(names) >= config["target_users_threshold"]:
+                    distinct_users = sorted(names)
+                    window_events = fail_events[i:end]
                     alert = {
                         "timestamp": window_events[-1].timestamp,
                         "rule_id": config["rule_id"],
@@ -265,8 +274,13 @@ class DetectionEngine:
                         ),
                     }
                     alerts.append(alert)
-                    i += len(window_events)
+                    i = end
+                    names.clear()
                 else:
+                    name = fail_events[i].username
+                    names[name] -= 1
+                    if names[name] == 0:
+                        del names[name]
                     i += 1
 
         return alerts
@@ -293,9 +307,7 @@ class DetectionEngine:
             n = len(fail_events)
             i = 0
             while i < n:
-                window_events = [
-                    e for e in fail_events[i:] if e.timestamp - fail_events[i].timestamp <= window
-                ]
+                window_events = _window(fail_events, i, window)
                 count = len(window_events)
                 severity = (
                     SEVERITY_HIGH
@@ -354,9 +366,7 @@ class DetectionEngine:
         n = len(all_failures)
         i = 0
         while i < n:
-            window_events = [
-                e for e in all_failures[i:] if e.timestamp - all_failures[i].timestamp <= window
-            ]
+            window_events = _window(all_failures, i, window)
             if len(window_events) > config["spike_threshold"]:
                 source_ips = sorted(list(set(e.src_ip for e in window_events if e.src_ip)))
                 alert = {
